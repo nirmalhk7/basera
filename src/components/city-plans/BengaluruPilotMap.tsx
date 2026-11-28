@@ -22,7 +22,8 @@ export function BengaluruPilotMap({ filter, selectedId, onSelect }: Props) {
   useEffect(() => {
     if (!containerRef.current) return;
 
-    const map = L.map(containerRef.current, { scrollWheelZoom: false, zoomSnap: 0.25 });
+    const map = L.map(containerRef.current, { scrollWheelZoom: false, zoomSnap: 0.25, zoomControl: false });
+    L.control.zoom({ position: 'topright' }).addTo(map);
     map.fitBounds(bounds, { padding: [20, 20] });
     const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
