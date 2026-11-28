@@ -1,0 +1,44 @@
+.bengaluru-pin {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  flex: none;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+}
+
+.bengaluru-pin[data-status='built'] {
+  background: currentColor;
+}
+
+.bengaluru-pin[data-status='proposed'] {
+  border-radius: 2px;
+  transform: rotate(45deg);
+}
+
+.bengaluru-pin[data-status='unknown'] {
+  border-style: dashed;
+}
+
+.leaflet-marker-icon.bengaluru-map-marker {
+  display: grid;
+  place-items: center;
+  border: 1px solid #64748b;
+  border-radius: 50%;
+  background: #020617;
+}
+
+.bengaluru-map-marker .bengaluru-pin {
+  width: 0.8rem;
+  height: 0.8rem;
+}
+
+.bengaluru-map-marker[aria-pressed='true'] {
+  border-color: #f8fafc;
+  box-shadow: 0 0 0 3px #f8fafc55;
+}
+
+.bengaluru-map-marker:focus-visible {
+  outline: 2px solid #67e8f9;
+  outline-offset: 3px;
+}

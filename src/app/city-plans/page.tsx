@@ -15,6 +15,10 @@ export default function CityPlansPage() {
         <p className="mt-3 max-w-2xl leading-relaxed text-slate-300">Start anywhere in India. Basera points you to reviewed official sources where available, and gives you a manual verification path everywhere else. It does not search every city plan or verify any specific property.</p>
         <p className="mt-2 text-sm text-slate-400">Source references reviewed <time dateTime={sourceReviewDate}>{sourceReviewDate}</time>. Links are starting points, not proof that a portal is currently reachable or covers the property.</p>
       </header>
+      <Link href="/city-plans/bengaluru" className="block rounded-2xl border border-slate-700 bg-slate-900/75 p-5 hover:border-cyan-300">
+        <span className="font-semibold text-cyan-300 underline underline-offset-4">Explore the Bengaluru infrastructure pilot</span>
+        <span className="mt-1 block text-sm text-slate-300">Inspect selected metro records and their official sources on an interactive map.</span>
+      </Link>
       <IndiaCoveragePicker />
     </div>
   </main>;
