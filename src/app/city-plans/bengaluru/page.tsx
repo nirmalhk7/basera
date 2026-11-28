@@ -1,0 +1,32 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { BengaluruPilot } from '@/components/city-plans/BengaluruPilot';
+import '@/components/city-plans/bengaluruPilot.css';
+
+export const metadata: Metadata = {
+  title: 'Bengaluru infrastructure pilot | Basera',
+  description: 'Explore selected Bengaluru metro records and their dated official sources.',
+};
+
+export default function BengaluruCityPlansPage() {
+  return (
+    <main className="h-dvh overflow-y-auto bg-slate-950 text-slate-50">
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-8 sm:py-9">
+        <nav aria-label="Map navigation" className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-cyan-300 underline underline-offset-4">
+          <Link href="/">Area research map</Link>
+          <Link href="/city-plans">All-India coverage</Link>
+        </nav>
+        <header className="mt-6 sm:mt-8">
+          <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Bengaluru infrastructure pilot</h1>
+          <p className="mt-2 max-w-3xl text-sm leading-relaxed text-slate-300 sm:text-base">
+            Explore selected metro records. Status reflects the milestone in each dated source. Pins mark approximate reference locations.
+          </p>
+        </header>
+        <BengaluruPilot />
+        <p className="mt-4 max-w-3xl pb-3 text-sm leading-relaxed text-slate-400">
+          Coverage is limited to the records shown. Parcel impacts and purchase suitability are unverified.
+        </p>
+      </div>
+    </main>
+  );
+}
