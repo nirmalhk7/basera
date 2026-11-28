@@ -87,7 +87,7 @@ export function BengaluruPilot() {
         ))}
       </div>
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,24rem)]">
-        <section aria-label="Bengaluru evidence map" className="relative isolate h-[340px] overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 sm:h-[480px] lg:h-auto lg:min-h-[550px] lg:self-stretch">
+        <section aria-label="Bengaluru evidence map" className="relative isolate h-[340px] overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 sm:h-[480px] lg:h-[min(640px,75dvh)] lg:min-h-[480px]">
           <Map filter={filter} selectedId={selected.id} onSelect={setSelectedId} />
           {!hasPins && (
             <p role="status" className="pointer-events-none absolute inset-x-3 top-3 z-[500] w-fit max-w-[calc(100%-1.5rem)] rounded-lg border border-slate-600 bg-slate-950/95 px-3 py-2 text-sm text-slate-200">

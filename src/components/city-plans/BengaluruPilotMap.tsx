@@ -52,8 +52,11 @@ export function BengaluruPilotMap({ filter, selectedId, onSelect }: Props) {
       marker.on('click', () => onSelect(record.id));
       marker.on('add', () => {
         const icon = marker.getElement();
-        icon?.setAttribute('aria-label', marker.options.title ?? record.title);
-        icon?.addEventListener('keydown', (event) => {
+        if (!icon) return;
+        icon.setAttribute('aria-label', marker.options.title ?? record.title);
+        // Leaflet focuses the scrollable map on mousedown. Keep the pin in place through the click.
+        L.DomEvent.on(icon, 'mousedown', L.DomEvent.stopPropagation);
+        icon.addEventListener('keydown', (event) => {
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault();
             event.stopPropagation();

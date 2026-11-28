@@ -52,7 +52,7 @@ export const bengaluruRecords: readonly BengaluruRecord[] = [
     title: 'Hosahalli to Kadabagere',
     summary: 'The Union Cabinet approved this 12.5 km Phase 3 corridor along Magadi Road on 16 August 2024. The pilot records that approval. Current construction and opening status are unverified here.',
     point: {
-      label: 'Existing Hosahalli station area',
+      label: 'Hosahalli metro station',
       coordinates: [12.974, 77.546],
       href: 'https://www.wikidata.org/wiki/Q23838583',
     },
