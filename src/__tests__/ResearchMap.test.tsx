@@ -1,0 +1,85 @@
+import '@testing-library/jest-dom';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { beforeAll, expect, it, vi } from 'vitest';
+import type { AreaSelection, GeoPosition } from '@/types/research';
+
+let ResearchMap: typeof import('@/components/research/ResearchMap').ResearchMap;
+beforeAll(async () => {
+  // Leaflet probes this browser method when selecting its SVG renderer.
+  const svgPrototype = SVGSVGElement.prototype;
+  Object.defineProperty(svgPrototype, 'createSVGRect', { configurable: true, value: () => ({}) });
+  try {
+    ({ ResearchMap } = await import('@/components/research/ResearchMap'));
+  } finally {
+    Reflect.deleteProperty(svgPrototype, 'createSVGRect');
+  }
+});
+
+const area: AreaSelection = {
+  id: 'osm:relation/123',
+  name: 'Test area',
+  displayName: 'Synthetic area',
+  countryCode: 'in',
+  source: { name: 'Test source', url: 'https://example.test' },
+  bbox: [73.7, 18.4, 73.9, 18.6],
+  geometry: { type: 'Polygon', coordinates: [[[73.7, 18.4], [73.9, 18.4], [73.9, 18.6], [73.7, 18.4]]] },
+};
+
+it('renders marker, line and closed polygon previews independently of the confirmed boundary', () => {
+  const points: readonly GeoPosition[] = [[73.75, 18.45], [73.85, 18.46], [73.81, 18.55]];
+  const props = {
+    area, features: [], selectedFeatureId: null, isEditingBoundary: true, isSavingBoundary: false,
+    onSelectFeature: vi.fn(), onBoundaryPoint: vi.fn(), onUndoBoundaryPoint: vi.fn(),
+    onShowDraftPreviewChange: vi.fn(), onFinishBoundary: vi.fn(), onCancelBoundary: vi.fn(),
+  };
+
+  const map = (count: number, showDraftPreview = true) => (
+    <ResearchMap {...props} showDraftPreview={showDraftPreview} draftBoundary={points.slice(0, count)} />
+  );
+  const { container, rerender } = render(map(0));
+  const markers = () => container.querySelectorAll('path[stroke="#fbbf24"]:not([stroke-dasharray])');
+  const shape = () => container.querySelector('path[stroke="#fbbf24"][stroke-dasharray]');
+  const boundary = () => container.querySelector('path[stroke="#67e8f9"]');
+  const confirmedPath = boundary();
+  expect(confirmedPath).toBeInTheDocument();
+  const undo = screen.getByRole('button', { name: 'Undo last point' });
+  const finish = screen.getByRole('button', { name: 'Finish boundary' });
+  const preview = screen.getByRole('checkbox', { name: 'Show draft preview' });
+  expect(undo).toBeDisabled();
+  expect(finish).toBeDisabled();
+  expect(preview).toBeChecked();
+
+  rerender(map(1));
+  expect(undo).toBeEnabled();
+  expect(markers()).toHaveLength(1);
+  expect(shape()).toBeNull();
+
+  rerender(map(2));
+  expect(markers()).toHaveLength(2);
+  expect(shape()).toHaveAttribute('fill', 'none');
+  expect(finish).toBeDisabled();
+
+  rerender(map(3));
+  expect(markers()).toHaveLength(3);
+  expect(shape()).toHaveAttribute('fill', '#fbbf24');
+  expect(finish).toBeEnabled();
+  fireEvent.click(preview);
+  expect(props.onShowDraftPreviewChange).toHaveBeenCalledWith(false);
+
+  rerender(map(3, false));
+  expect(preview).not.toBeChecked();
+  expect(markers()).toHaveLength(0);
+  expect(shape()).toBeNull();
+  expect(finish).toBeEnabled();
+  expect(boundary()).toBe(confirmedPath);
+  fireEvent.click(undo);
+  expect(props.onUndoBoundaryPoint).toHaveBeenCalledOnce();
+
+  rerender(map(2));
+  expect(markers()).toHaveLength(2);
+  expect(shape()).toHaveAttribute('fill', 'none');
+  rerender(map(0));
+  expect(undo).toBeDisabled();
+  expect(finish).toBeDisabled();
+  expect(boundary()).toBe(confirmedPath);
+});

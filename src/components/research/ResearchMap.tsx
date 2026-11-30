@@ -12,6 +12,10 @@ interface ResearchMapProps {
   onSelectFeature: (feature: ResearchFeature) => void;
   isEditingBoundary: boolean;
   draftBoundary: readonly GeoPosition[];
+  showDraftPreview: boolean;
+  isSavingBoundary: boolean;
+  onUndoBoundaryPoint: () => void;
+  onShowDraftPreviewChange: (show: boolean) => void;
   onBoundaryPoint: (point: GeoPosition) => void;
   onFinishBoundary: () => void;
   onCancelBoundary: () => void;
@@ -59,13 +63,18 @@ export function ResearchMap({
   onSelectFeature,
   isEditingBoundary,
   draftBoundary,
+  showDraftPreview,
+  isSavingBoundary,
   onBoundaryPoint,
+  onUndoBoundaryPoint,
+  onShowDraftPreviewChange,
   onFinishBoundary,
   onCancelBoundary,
 }: ResearchMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const boundaryLayerRef = useRef<L.FeatureGroup | null>(null);
+  const draftLayerRef = useRef<L.FeatureGroup | null>(null);
   const researchLayerRef = useRef<L.FeatureGroup | null>(null);
 
   useEffect(() => {
@@ -87,6 +96,7 @@ export function ResearchMap({
 
     boundaryLayerRef.current = L.featureGroup().addTo(map);
     researchLayerRef.current = L.featureGroup().addTo(map);
+    draftLayerRef.current = L.featureGroup().addTo(map);
     mapRef.current = map;
 
     return () => {
@@ -94,6 +104,7 @@ export function ResearchMap({
       mapRef.current = null;
       boundaryLayerRef.current = null;
       researchLayerRef.current = null;
+      draftLayerRef.current = null;
     };
   }, []);
 
@@ -130,24 +141,34 @@ export function ResearchMap({
       }
     }).addTo(boundaryLayer);
 
-    if (isEditingBoundary && draftBoundary.length > 0) {
-      L.polyline(
-        draftBoundary.map(([longitude, latitude]) => [latitude, longitude] as L.LatLngExpression),
-        { color: '#fbbf24', weight: 3, dashArray: '6 5' },
-      ).addTo(boundaryLayer);
-      draftBoundary.forEach(([longitude, latitude]) => {
-        L.circleMarker([latitude, longitude], {
-          radius: 5,
-          color: '#fbbf24',
-          fillColor: '#fbbf24',
-          fillOpacity: 0.9,
-        }).addTo(boundaryLayer);
-      });
-    }
-
     const [west, south, east, north] = area.bbox;
     map.fitBounds([[south, west], [north, east]], { padding: [36, 36], maxZoom: 12 });
-  }, [area, draftBoundary, isEditingBoundary]);
+  }, [area]);
+
+  useEffect(() => {
+    const draftLayer = draftLayerRef.current;
+    if (!draftLayer) return;
+
+    draftLayer.clearLayers();
+    if (!area || !isEditingBoundary || !showDraftPreview) return;
+
+    const points = draftBoundary.map(([longitude, latitude]): L.LatLngTuple => [latitude, longitude]);
+    const style = { color: '#fbbf24', weight: 3, dashArray: '6 5', interactive: false };
+    if (points.length >= 3) {
+      L.polygon(points, { ...style, fillOpacity: 0.12 }).addTo(draftLayer);
+    } else if (points.length === 2) {
+      L.polyline(points, style).addTo(draftLayer);
+    }
+    points.forEach((point) => {
+      L.circleMarker(point, {
+        radius: 5,
+        color: style.color,
+        fillColor: style.color,
+        fillOpacity: 0.9,
+        interactive: false,
+      }).addTo(draftLayer);
+    });
+  }, [area, draftBoundary, isEditingBoundary, showDraftPreview]);
 
   useEffect(() => {
     const layer = researchLayerRef.current;
@@ -175,7 +196,7 @@ export function ResearchMap({
 
   return (
     <section aria-label="Research map" className="relative h-[480px] overflow-hidden bg-slate-950 lg:h-full lg:min-h-0">
-      <div ref={containerRef} className="absolute inset-0" />
+      <div ref={containerRef} className="absolute inset-0 z-0" />
       {!area ? (
         <div className="pointer-events-none absolute inset-x-0 top-0 m-5 max-w-sm rounded-xl border border-white/10 bg-slate-950/85 p-4 shadow-2xl backdrop-blur">
           <p className="text-sm font-semibold text-slate-100">Select and confirm an area</p>
@@ -185,9 +206,14 @@ export function ResearchMap({
       {area && isEditingBoundary ? (
         <div className="pointer-events-auto absolute inset-x-0 top-0 m-5 max-w-sm rounded-xl border border-amber-300/30 bg-slate-950/90 p-4 shadow-2xl backdrop-blur">
           <p className="text-sm font-semibold text-amber-100">Edit boundary</p>
-          <p className="mt-1 text-xs leading-5 text-slate-300">Click the map to add points. Need at least three points; the boundary closes automatically.</p>
-          <div className="mt-3 flex gap-2">
-            <button type="button" onClick={onFinishBoundary} disabled={draftBoundary.length < 3} className="rounded-md bg-amber-300 px-3 py-2 text-xs font-bold text-slate-950 disabled:cursor-not-allowed disabled:opacity-40">Finish boundary</button>
+          <p className="mt-1 text-xs leading-5 text-slate-300">Click the map to add points. The boundary closes automatically once you add three points.</p>
+          <label className="mt-3 flex w-fit cursor-pointer items-center gap-2 text-xs font-semibold text-slate-200">
+            <input type="checkbox" checked={showDraftPreview} onChange={(event) => onShowDraftPreviewChange(event.target.checked)} className="accent-amber-300" />
+            Show draft preview
+          </label>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" onClick={onFinishBoundary} disabled={draftBoundary.length < 3 || isSavingBoundary} className="rounded-md bg-amber-300 px-3 py-2 text-xs font-bold text-slate-950 disabled:cursor-not-allowed disabled:opacity-40">Finish boundary</button>
+            <button type="button" onClick={onUndoBoundaryPoint} disabled={draftBoundary.length === 0 || isSavingBoundary} className="rounded-md border border-white/15 px-3 py-2 text-xs font-semibold text-slate-200 enabled:hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-40">Undo last point</button>
             <button type="button" onClick={onCancelBoundary} className="rounded-md border border-white/15 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/5">Cancel</button>
           </div>
         </div>

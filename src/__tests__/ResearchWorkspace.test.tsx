@@ -1,15 +1,31 @@
 import React from 'react';
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AreaSelection, LayerQueryResponse, ResearchFeature } from '@/types/research';
+import type { AreaSelection, GeoPosition, LayerQueryResponse, ResearchFeature } from '@/types/research';
 
 vi.mock('next/dynamic', () => ({
-  default: () => function ResearchMapMock({ area: mappedArea, features, onSelectFeature }: { area: AreaSelection | null; features: readonly ResearchFeature[]; onSelectFeature: (feature: ResearchFeature) => void }) {
+  default: () => function ResearchMapMock({
+    area: mappedArea, features, onSelectFeature, isEditingBoundary, draftBoundary,
+    showDraftPreview, onBoundaryPoint, onUndoBoundaryPoint, onShowDraftPreviewChange,
+    onFinishBoundary, onCancelBoundary,
+  }: React.ComponentProps<typeof import('@/components/research/ResearchMap').ResearchMap>) {
     return (
       <>
         <p aria-label="Mapped boundary">{mappedArea ? `${mappedArea.id}: ${mappedArea.bbox.join(',')}` : 'No mapped boundary'}</p>
         <button type="button" onClick={() => features[0] && onSelectFeature(features[0])}>Select returned evidence ({features.length})</button>
+        {isEditingBoundary ? (
+          <>
+            <p aria-label="Draft">{JSON.stringify(draftBoundary)}</p>
+            {points.map((point, index) => (
+              <button type="button" key={index} onClick={() => onBoundaryPoint(point)}>Add point {index + 1}</button>
+            ))}
+            <button type="button" onClick={onUndoBoundaryPoint}>Undo last point</button>
+            <button type="button" onClick={() => onShowDraftPreviewChange(!showDraftPreview)}>Preview {showDraftPreview ? 'on' : 'off'}</button>
+            <button type="button" onClick={onFinishBoundary}>Finish boundary</button>
+            <button type="button" onClick={onCancelBoundary}>Cancel boundary editing</button>
+          </>
+        ) : null}
       </>
     );
   }
@@ -28,6 +44,16 @@ const area: AreaSelection = {
   geometry: { type: 'Polygon', coordinates: [[[73.7, 18.4], [73.9, 18.4], [73.9, 18.6], [73.7, 18.4]]] },
   bbox: [73.7, 18.4, 73.9, 18.6]
 };
+
+const points: readonly GeoPosition[] = [[73.75, 18.45], [73.86, 18.46], [73.82, 18.49], [73.87, 18.55]];
+
+function click(name: string) {
+  fireEvent.click(screen.getByRole('button', { name }));
+}
+
+function expectDraft(expected: readonly GeoPosition[]) {
+  expect(screen.getByLabelText('Draft').textContent).toBe(JSON.stringify(expected));
+}
 
 const feature: ResearchFeature = {
   id: 'node/1',
@@ -97,6 +123,92 @@ describe('ResearchWorkspace orchestration', () => {
   beforeEach(() => {
     fetchMock.mockReset();
     vi.stubGlobal('fetch', fetchMock);
+  });
+
+  it('undoes through an empty draft, preserves hidden points, and submits the corrected closed ring', async () => {
+    const savedArea = { ...area, id: 'user:test' };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ results: [area] }))
+      .mockResolvedValueOnce(jsonResponse({ layers: [] }))
+      .mockResolvedValueOnce(errorResponse('Invalid boundary'))
+      .mockResolvedValueOnce(jsonResponse({ area: savedArea }))
+      .mockResolvedValueOnce(jsonResponse({ layers: [] }));
+    render(<ResearchWorkspace />);
+    await searchAndConfirm();
+    click('Edit boundary');
+    click('Finish boundary');
+    expect(screen.getByRole('alert')).toHaveTextContent('Add at least three');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    click('Add point 1');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    click('Add point 2');
+    click('Undo last point');
+    expectDraft(points.slice(0, 1));
+    click('Undo last point');
+    expectDraft([]);
+
+    click('Add point 1');
+    click('Add point 2');
+    click('Add point 3');
+    click('Preview on');
+    expectDraft(points.slice(0, 3));
+    expect(screen.getByLabelText('Mapped boundary')).toHaveTextContent(area.id);
+    click('Finish boundary');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid boundary');
+    expectDraft(points.slice(0, 3));
+
+    click('Undo last point');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    click('Add point 4');
+    click('Preview off');
+    click('Finish boundary');
+    expect(fetchMock.mock.calls[3][0]).toBe('/api/areas/boundary');
+    expect(JSON.parse(fetchMock.mock.calls[3][1].body)).toEqual({
+      displayName: area.displayName,
+      geometry: { type: 'Polygon', coordinates: [[points[0], points[1], points[3], points[0]]] },
+    });
+    await waitFor(() => expect(screen.getByLabelText('Mapped boundary')).toHaveTextContent(savedArea.id));
+    expect(screen.queryByLabelText('Draft')).not.toBeInTheDocument();
+    click('Edit boundary');
+    expectDraft([]);
+    expect(screen.getByRole('button', { name: 'Preview on' })).toBeInTheDocument();
+  });
+
+  it.each(['cancel', 'confirm'] as const)('discards the draft and ignores a late save after %s', async (action) => {
+    const nextArea = { ...area, id: 'osm:relation/456', displayName: 'Other synthetic area' };
+    let completeSave!: (response: Response) => void;
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ results: [area] }))
+      .mockResolvedValueOnce(jsonResponse({ layers: [] }))
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => { completeSave = resolve; }))
+      .mockResolvedValueOnce(jsonResponse({ results: [nextArea] }))
+      .mockResolvedValueOnce(jsonResponse({ layers: [] }));
+    render(<ResearchWorkspace />);
+    await searchAndConfirm();
+    click('Edit boundary');
+    click('Add point 1');
+    click('Add point 2');
+    click('Add point 3');
+    click('Preview on');
+    click('Finish boundary');
+
+    if (action === 'cancel') {
+      click('Cancel boundary editing');
+    } else {
+      fireEvent.change(screen.getByLabelText('Search for an area'), { target: { value: 'Other area' } });
+      click('Search');
+      fireEvent.click(await screen.findByRole('button', { name: /Other synthetic area/ }));
+      click('Confirm area');
+    }
+
+    expect(fetchMock.mock.calls[2][1].signal.aborted).toBe(true);
+    await act(async () => completeSave(jsonResponse({ area: { ...area, id: 'user:stale' } })));
+    expect(screen.getByLabelText('Mapped boundary')).toHaveTextContent(action === 'cancel' ? area.id : nextArea.id);
+    expect(screen.queryByLabelText('Draft')).not.toBeInTheDocument();
+    click('Edit boundary');
+    expectDraft([]);
+    expect(screen.getByRole('button', { name: 'Preview on' })).toBeInTheDocument();
   });
 
   it('does not request APIs before submit, requires confirmation, then queries only after a layer is toggled and exposes its source link', async () => {
