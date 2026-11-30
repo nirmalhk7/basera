@@ -116,7 +116,10 @@ export function ResearchWorkspace() {
   const [selectedFeature, setSelectedFeature] = useState<ResearchFeature | null>(null);
   const [isEditingBoundary, setIsEditingBoundary] = useState(false);
   const [draftBoundary, setDraftBoundary] = useState<readonly GeoPosition[]>([]);
+  const [showDraftPreview, setShowDraftPreview] = useState(true);
+  const [isSavingBoundary, setIsSavingBoundary] = useState(false);
   const [boundaryError, setBoundaryError] = useState<string | null>(null);
+  const boundarySaveRef = useRef<AbortController | null>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
   const layerAbortRef = useRef<AbortController | null>(null);
   const catalogAbortRef = useRef<AbortController | null>(null);
@@ -124,6 +127,7 @@ export function ResearchWorkspace() {
   const confirmedAreaId = confirmedArea?.id ?? null;
 
   useEffect(() => () => {
+    boundarySaveRef.current?.abort();
     searchAbortRef.current?.abort();
     layerAbortRef.current?.abort();
     catalogAbortRef.current?.abort();
@@ -159,6 +163,16 @@ export function ResearchWorkspace() {
     }
   }, []);
 
+  const resetBoundaryEdit = useCallback(() => {
+    boundarySaveRef.current?.abort();
+    boundarySaveRef.current = null;
+    setIsSavingBoundary(false);
+    setIsEditingBoundary(false);
+    setDraftBoundary([]);
+    setShowDraftPreview(true);
+    setBoundaryError(null);
+  }, []);
+
   const confirmArea = useCallback(() => {
     if (!pendingArea) return;
     layerAbortRef.current?.abort();
@@ -172,29 +186,30 @@ export function ResearchWorkspace() {
     layerCacheRef.current.clear();
     setLayerError(null);
     setLoadingLayerIds([]);
-    setBoundaryError(null);
-    setIsEditingBoundary(false);
-    setDraftBoundary([]);
-  }, [pendingArea]);
+    resetBoundaryEdit();
+  }, [pendingArea, resetBoundaryEdit]);
 
   const startBoundaryEdit = useCallback(() => {
-    if (!confirmedArea) return;
+    if (!confirmedArea || isEditingBoundary) return;
     setDraftBoundary([]);
     setBoundaryError(null);
     setIsEditingBoundary(true);
-  }, [confirmedArea]);
+  }, [confirmedArea, isEditingBoundary]);
 
   const addBoundaryPoint = useCallback((point: GeoPosition) => {
+    if (boundarySaveRef.current) return;
     setDraftBoundary((previous) => [...previous, point]);
+    setBoundaryError(null);
   }, []);
 
-  const cancelBoundaryEdit = useCallback(() => {
-    setDraftBoundary([]);
+  const undoBoundaryPoint = useCallback(() => {
+    if (boundarySaveRef.current) return;
+    setDraftBoundary((previous) => previous.slice(0, -1));
     setBoundaryError(null);
-    setIsEditingBoundary(false);
   }, []);
 
   const finishBoundaryEdit = useCallback(async () => {
+    if (!confirmedArea || boundarySaveRef.current) return;
     if (draftBoundary.length < 3) {
       setBoundaryError('Add at least three boundary points before finishing.');
       return;
@@ -203,12 +218,16 @@ export function ResearchWorkspace() {
       type: 'Polygon' as const,
       coordinates: [[...draftBoundary, draftBoundary[0]]],
     };
+    const controller = new AbortController();
+    boundarySaveRef.current = controller;
+    setIsSavingBoundary(true);
     setBoundaryError(null);
     try {
       const response = await fetch('/api/areas/boundary', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ displayName: confirmedArea?.displayName, geometry }),
+        body: JSON.stringify({ displayName: confirmedArea.displayName, geometry }),
+        signal: controller.signal,
       });
       const payload: unknown = await response.json().catch(() => null);
       if (!response.ok || !payload || typeof payload !== 'object' || !('area' in payload)) {
@@ -216,6 +235,7 @@ export function ResearchWorkspace() {
           ? (payload as { error: string }).error
           : 'Boundary could not be saved.');
       }
+      if (controller.signal.aborted) return;
       const nextArea = (payload as { area: AreaSelection }).area;
       layerAbortRef.current?.abort();
       setConfirmedArea(nextArea);
@@ -227,12 +247,18 @@ export function ResearchWorkspace() {
       setSelectedFeature(null);
       setLoadingLayerIds([]);
       setLayerError(null);
-      setDraftBoundary([]);
-      setIsEditingBoundary(false);
+      resetBoundaryEdit();
     } catch (error) {
-      setBoundaryError(error instanceof Error ? error.message : 'Boundary could not be saved.');
+      if (!controller.signal.aborted) {
+        setBoundaryError(error instanceof Error ? error.message : 'Boundary could not be saved.');
+      }
+    } finally {
+      if (boundarySaveRef.current === controller) {
+        boundarySaveRef.current = null;
+        setIsSavingBoundary(false);
+      }
     }
-  }, [confirmedArea, draftBoundary]);
+  }, [confirmedArea, draftBoundary, resetBoundaryEdit]);
 
   useEffect(() => {
     if (!confirmedAreaId) {
@@ -378,7 +404,7 @@ export function ResearchWorkspace() {
           {boundaryError ? <p role="alert" className="px-5 pb-3 text-sm text-rose-300">{boundaryError}</p> : null}
           {layerError ? <p role="alert" className="px-5 pb-5 text-sm text-rose-300">{layerError}</p> : null}
         </aside>
-        <div className="order-1 lg:order-2"><ResearchMap area={confirmedArea} features={stageEvidence?.onMap ?? featuresByMode[mode].filter(canMapFeature)} selectedFeatureId={selectedFeature?.id ?? null} onSelectFeature={setSelectedFeature} isEditingBoundary={isEditingBoundary} draftBoundary={draftBoundary} onBoundaryPoint={addBoundaryPoint} onFinishBoundary={finishBoundaryEdit} onCancelBoundary={cancelBoundaryEdit} /></div>
+        <div className="order-1 lg:order-2"><ResearchMap area={confirmedArea} features={stageEvidence?.onMap ?? featuresByMode[mode].filter(canMapFeature)} selectedFeatureId={selectedFeature?.id ?? null} onSelectFeature={setSelectedFeature} isEditingBoundary={isEditingBoundary} draftBoundary={draftBoundary} showDraftPreview={showDraftPreview} isSavingBoundary={isSavingBoundary} onBoundaryPoint={addBoundaryPoint} onUndoBoundaryPoint={undoBoundaryPoint} onShowDraftPreviewChange={setShowDraftPreview} onFinishBoundary={finishBoundaryEdit} onCancelBoundary={resetBoundaryEdit} /></div>
         <div id="selected-map-evidence" className="order-3"><EvidencePanel feature={selectedFeature} areaLabel={confirmedArea?.displayName} /></div>
       </div>
     </main>
