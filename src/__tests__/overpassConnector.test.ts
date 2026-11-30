@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildOverpassQuery, clearOverpassConnectorCacheForTests, queryOverpassLayer } from "@/server/connectors/overpass";
+import { buildOverpassQuery, clearOverpassConnectorCacheForTests, isSupportedLayerId, queryOverpassLayer, type CurrentOsmLayerId } from "@/server/connectors/overpass";
 import { readJsonWithByteLimit } from "@/server/http";
 import type { AreaSelection } from "@/types/research";
 
@@ -21,6 +21,160 @@ afterEach(() => {
   global.fetch = originalFetch;
   clearOverpassConnectorCacheForTests();
   vi.restoreAllMocks();
+});
+
+const expectedLayers = {
+  transport: {
+    selectors: [
+      '["public_transport"]',
+      '["railway"~"^(station|halt)$"]',
+      '["railway"="subway_entrance"]',
+      '["highway"="bus_stop"]',
+      '["amenity"~"^(ferry_terminal|taxi)$"]',
+      '["aeroway"~"^(aerodrome|terminal)$"]',
+    ],
+    categoryKeys: ["public_transport", "railway", "highway", "amenity", "aeroway"],
+  },
+  roads: {
+    selectors: ['["highway"]'],
+    categoryKeys: ["highway"],
+  },
+  healthcare: {
+    selectors: [
+      '["healthcare"]',
+      '["amenity"~"^(hospital|clinic|doctors|dentist|pharmacy)$"]',
+    ],
+    categoryKeys: ["healthcare", "amenity"],
+  },
+  education: {
+    selectors: ['["amenity"~"^(school|college|university|kindergarten)$"]'],
+    categoryKeys: ["amenity"],
+  },
+  daily_needs: {
+    selectors: [
+      '["shop"~"^(supermarket|convenience|department_store|mall)$"]',
+      '["amenity"="marketplace"]',
+    ],
+    categoryKeys: ["shop", "amenity"],
+  },
+  emergency: {
+    selectors: [
+      '["amenity"~"^(police|fire_station)$"]',
+      '["emergency"="ambulance_station"]',
+      '["amenity"="hospital"]["emergency"="yes"]',
+    ],
+    categoryKeys: ["emergency", "amenity"],
+  },
+  parks: {
+    selectors: ['["leisure"~"^(park|garden|playground|dog_park)$"]'],
+    categoryKeys: ["leisure"],
+  },
+  recreation: {
+    selectors: [
+      '["leisure"~"^(sports_centre|stadium|swimming_pool|pitch|fitness_centre|golf_course)$"]',
+      '["landuse"="recreation_ground"]',
+    ],
+    categoryKeys: ["leisure", "landuse"],
+  },
+  civic: {
+    selectors: ['["amenity"~"^(community_centre|townhall|library|post_office|courthouse)$"]'],
+    categoryKeys: ["amenity"],
+  },
+  utilities: {
+    selectors: [
+      '["power"~"^(substation|plant)$"]',
+      '["construction:power"~"^(substation|plant)$"]',
+      '["man_made"~"^(water_works|water_tower|pumping_station)$"]',
+    ],
+    categoryKeys: ["power", "construction:power", "man_made"],
+  },
+  water: {
+    selectors: ['["natural"~"^(water|wetland)$"]', '["waterway"]', '["landuse"="reservoir"]'],
+    categoryKeys: ["natural", "waterway", "landuse"],
+  },
+  land_use: {
+    selectors: ['["landuse"]'],
+    categoryKeys: ["landuse"],
+  },
+  industrial_waste: {
+    selectors: [
+      '["landuse"~"^(industrial|landfill)$"]',
+      '["amenity"~"^(waste_transfer_station|waste_disposal|waste_dump_site)$"]',
+      '["man_made"~"^(works|wastewater_plant)$"]',
+    ],
+    categoryKeys: ["landuse", "amenity", "man_made", "industrial"],
+  },
+} satisfies Record<CurrentOsmLayerId, {
+  selectors: readonly string[];
+  categoryKeys: readonly string[];
+}>;
+
+const layerCases = (Object.keys(expectedLayers) as CurrentOsmLayerId[])
+  .map((layerId) => ({ layerId, ...expectedLayers[layerId] }));
+
+describe("OSM layer configuration", () => {
+  it.each(layerCases)("preserves selectors and the POST body for $layerId", async ({ layerId, selectors }) => {
+    expect(isSupportedLayerId(layerId)).toBe(true);
+    const bbox = "(28,77,29,78)";
+    const expectedQuery = [
+      "[out:json][timeout:20][maxsize:67108864];",
+      "(",
+      ...selectors.flatMap((selector) => ["  node" + selector + bbox + ";", "  way" + selector + bbox + ";"]),
+      ");",
+      "out body geom qt 900;",
+      "(",
+      ...selectors.map((selector) => "  relation" + selector + bbox + ";"),
+      ");",
+      "out body center qt 100;",
+    ].join("\n");
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ elements: [] }));
+
+    await queryOverpassLayer(area, layerId, fetchMock);
+
+    expect(buildOverpassQuery(layerId, area.bbox)).toBe(expectedQuery);
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith("https://overpass-api.de/api/interpreter", expect.objectContaining({
+      method: "POST",
+      body: "data=" + encodeURIComponent(expectedQuery),
+    }));
+  });
+
+  it.each(layerCases)("preserves category precedence and fallbacks for $layerId", async ({ layerId, categoryKeys }) => {
+    const point = { type: "node", lat: 28.5, lon: 77.5 };
+    const elements = [
+      ...categoryKeys.map((key, index) => ({
+        ...point,
+        id: index + 1,
+        tags: {
+          name: " ",
+          ...Object.fromEntries(categoryKeys.map((tag, precedence) => [
+            tag,
+            precedence < index ? " \t " : " " + tag + "_value ",
+          ])),
+        },
+      })),
+      { ...point, id: 91 },
+      { ...point, id: 92, tags: Object.fromEntries(categoryKeys.map((key) => [key, " "])) },
+      { ...point, id: 93, tags: { [categoryKeys[0]]: 42, name: "  Named feature  " } },
+    ];
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ elements }));
+
+    const result = await queryOverpassLayer(area, layerId, fetchMock);
+
+    expect(result.features.map(({ title, explanation }) => [title, explanation])).toEqual([
+      ...categoryKeys.map((tag, index) => {
+        const category = tag.replace(/_/g, " ") + " value";
+        return [category + " (node " + (index + 1) + ")", "OpenStreetMap records this " + category + " inside the selected area."];
+      }),
+      ["feature (node 91)", "OpenStreetMap records this feature inside the selected area."],
+      ["feature (node 92)", "OpenStreetMap records this feature inside the selected area."],
+      ["Named feature", "OpenStreetMap records this feature inside the selected area."],
+    ]);
+  });
+
+  it.each(["unknown", "Healthcare", " parks ", "", "constructor", "toString", "__proto__", null, undefined, 42, ["roads"]])(
+    "rejects unsupported layer ID %j",
+    (value) => expect(isSupportedLayerId(value)).toBe(false),
+  );
 });
 
 describe("Overpass connector", () => {
