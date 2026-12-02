@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { AreaSelection, GeoPosition, ResearchFeature } from '@/types/research';
@@ -76,6 +76,7 @@ export function ResearchMap({
   const boundaryLayerRef = useRef<L.FeatureGroup | null>(null);
   const draftLayerRef = useRef<L.FeatureGroup | null>(null);
   const researchLayerRef = useRef<L.FeatureGroup | null>(null);
+  const [tilesFailed, setTilesFailed] = useState(false);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -89,10 +90,16 @@ export function ResearchMap({
       zoomControl: false
     });
     L.control.zoom({ position: 'bottomright' }).addTo(map);
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-      attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
-      maxZoom: 19
-    }).addTo(map);
+    const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      maxZoom: 19,
+      referrerPolicy: 'strict-origin-when-cross-origin',
+    });
+    let tileErrors = 0;
+    tiles.on('loading', () => { tileErrors = 0; });
+    tiles.on('tileerror', () => { tileErrors += 1; });
+    tiles.on('load', () => setTilesFailed(tileErrors > 0));
+    tiles.addTo(map);
 
     boundaryLayerRef.current = L.featureGroup().addTo(map);
     researchLayerRef.current = L.featureGroup().addTo(map);
@@ -224,6 +231,11 @@ export function ResearchMap({
           <p className="mt-1 text-xs text-slate-200">{area.boundary?.sourceType === 'official' ? 'Official' : area.boundary?.sourceType === 'user' ? 'User-drawn' : 'Community'} boundary · {area.boundary?.confidence ?? 'medium'} confidence</p>
         </div>
       ) : null}
+      {tilesFailed && (
+        <p role="status" className="pointer-events-none absolute inset-x-3 bottom-28 ml-auto w-fit max-w-[calc(100%-1.5rem)] rounded-lg border border-slate-600 bg-slate-950/95 px-3 py-2 text-sm text-slate-200">
+          Some basemap tiles are unavailable. You can still use the research tools.
+        </p>
+      )}
     </section>
   );
 }
