@@ -90,17 +90,6 @@ POST /api/layers/query
 - [x] Added pinned CI gates for install, lint, typecheck, tests, build, and whitespace checks.
 - [x] Fixed enclosing-polygon containment, boundary redraw, and exact-cap truncation regressions found during review.
 
-### Current repository health
-
-- `npm test`: 13 files, 65 tests passing.
-- `npx tsc --noEmit`: passing.
-- `npm run build` and `npm run build -- --webpack`: passing.
-- `git diff --check`: passing.
-- `npm run lint`: passing with no warnings.
-- Next.js root detection is explicitly scoped to this repository.
-- GitHub Actions now protects baseline verification on pull requests and pushes to `main`.
-- Phase 0/1 changes: still uncommitted and require user review before commit.
-
 ## 3. Target server architecture
 
 Keep route handlers thin. Provider-specific behavior belongs in connectors. Normalization and policy checks happen before UI serialization.
