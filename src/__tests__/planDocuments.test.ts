@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { resolvePlanArea, bengaluruDocumentScope } from '@/domain/planArea.mjs';
+import { resolvePlanArea, getPlanDocumentScope } from '@/domain/planArea.mjs';
 import { extractEvidence } from '@/server/plan-documents/evidence.mjs';
 import { discoverDocuments } from '@/server/plan-documents/fetch';
 import { planAuthorities } from '@/server/plan-documents/registry';
@@ -14,6 +14,57 @@ describe('planning authority scope', () => {
     expect(resolvePlanArea('ಬೆಂಗಳೂರು')).toBe('bengaluru');
     expect(resolvePlanArea('Bangalore, Maharashtra')).toBeNull();
     expect(resolvePlanArea('Bangalore Cross, Pune')).toBeNull();
+  });
+
+  it.each([
+    ['New Delhi, NCT of Delhi', 'delhi'], ['नई दिल्ली, दिल्ली', 'delhi'],
+    ['Bombay, Maharashtra', 'mumbai'], ['मुंबई, महाराष्ट्र', 'mumbai'],
+    ['Hyderabad, Telangana', 'hyderabad'], ['హైదరాబాద్, తెలంగాణ', 'hyderabad'],
+    ['Hyderabad, Sindh', null], ['New Delhi, Maharashtra', null],
+  ])('resolves %s with the right jurisdiction context', (name, expected) => {
+    expect(resolvePlanArea(name)).toBe(expected);
+  });
+
+  it('restricts each new authority to its published collection, same HTTPS origin and static PDF paths', () => {
+    const delhi = planAuthorities.delhi.indexes[0];
+    expect(discoverDocuments(`
+      <a class="tab-view" title="New transport report" href="/sites/default/files/Planning/generic_multiple_files/unseen.pdf">View</a>
+      <a class="tab-view" title="Budget list" href="/sites/default/files/Planning/generic_multiple_files/budget.pdf">View</a>
+      <a class="tab-view" title="Road report" href="https://example.org/road.pdf">View</a>
+      <a class="tab-view" title="Flood control" href="/sites/default/files/Planning/generic_multiple_files/flood.pdf?download=1">View</a>
+    `, delhi).map(({ title }) => title)).toEqual(['New transport report']);
+
+    const mumbai = planAuthorities.mumbai.indexes[0];
+    expect(discoverDocuments(`
+      <div id="dvContents2"><div class="cms-content">
+        <a href="/WriteReadData/RTF1984/unseen.pdf">New dock plan</a>
+        <a href="/showfile.php?lang=1&amp;file=other.pdf">Download</a>
+      </div></div>
+      <a href="/WriteReadData/RTF1984/elsewhere.pdf">Outside the approved section</a>
+    `, mumbai).map(({ title }) => title)).toEqual(['New dock plan']);
+
+    const hyderabad = planAuthorities.hyderabad.indexes[0];
+    expect(discoverDocuments(`
+      <table><tr><td>New zoning plan | <a href="/wp-content/uploads/2026/12/unseen.pdf">PDF DOWNLOAD</a></td></tr>
+      <tr><td>GHMC Circle No-XII | <a href="/wp-content/uploads/2026/12/sheet.pdf">PDF DOWNLOAD</a></td></tr>
+      <tr><td>Attachment | <a href="/wp-content/uploads/archive/unseen.pdf">PDF DOWNLOAD</a></td></tr></table>
+    `, hyderabad).map(({ title, kind }) => ({ title, kind }))).toEqual([
+      { title: 'GHMC Circle No-XII', kind: 'map-sheet' },
+      { title: 'New zoning plan', kind: 'other' },
+    ]);
+  });
+
+  it('separates regional-script cities and treats consultant credit as attribution', () => {
+    const delhi = extractEvidence([
+      { number: 1, table: false, text: 'मुंबई\nWindmill Lake Bridge was completed.' },
+      { number: 2, table: false, text: 'नई दिल्ली\nWindmill Lake Bridge was completed.' },
+    ], { scope: getPlanDocumentScope('delhi'), citySpecific: true, keepSnippets: false });
+    expect(delhi.evidence.map(({ page, scope }) => ({ page, scope }))).toEqual([{ page: 2, scope: 'explicit-city' }]);
+
+    const mumbai = extractEvidence([
+      { number: 1, table: false, text: 'PROPOSED TIDAL WHARF TERMINAL\nConsultant: IIT Madras' },
+    ], { scope: getPlanDocumentScope('mumbai'), citySpecific: true, keepSnippets: false });
+    expect(mumbai.evidence).toMatchObject([{ page: 1, title: 'PROPOSED TIDAL WHARF TERMINAL', scope: 'city-specific-index' }]);
   });
 
   it('discovers newly listed reports, table-context amendments and image sheets from the configured index only', () => {
@@ -40,7 +91,7 @@ describe('planning authority scope', () => {
       { number: 3, table: false, text: 'Pune\nWindmill Lake Bridge was approved on 12 July 2029.' },
       { number: 4, table: true, text: 'Bengaluru\nWindmill Lake Bridge was approved on 2 June 2029.' },
       { number: 5, table: false, text: 'Bengaluru\nWindmill Lake Bridge was not approved on 10 June 2029.' },
-    ], { scope: bengaluruDocumentScope, citySpecific: true, keepSnippets: true });
+    ], { scope: getPlanDocumentScope('bengaluru'), citySpecific: true, keepSnippets: true });
     expect(result.ambiguous).toBe(true);
     expect(result.evidence.map(({ page, status }) => [page, status])).toEqual([[4, 'unknown'], [5, 'unknown']]);
     expect(result.evidence[0].snippet).toBe('Windmill Lake Bridge was approved on 2 June 2029.');
@@ -49,6 +100,15 @@ describe('planning authority scope', () => {
 });
 
 describe('GET /api/plans/documents', () => {
+  it('reports an unavailable authority index as failed and leaves other routes isolated', async () => {
+    vi.resetModules();
+    const fetchSource = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 503 }));
+    const { GET } = await import('@/app/api/plans/documents/route');
+    const failed = await GET(new Request('http://localhost/api/plans/documents?area=Hyderabad'));
+    expect(await failed.json()).toMatchObject({ area: 'Hyderabad', coverage: 'failed', indexChecked: false, documents: [] });
+    expect(fetchSource.mock.calls.map(([url]) => url)).toEqual([planAuthorities.hyderabad.indexes[0].url]);
+  });
+
   it('compiles a newly listed mixed-city PDF, keeps citations after shifted pages, and fingerprints revisions', async () => {
     const indexUrl = planAuthorities.bengaluru.indexes[0].url;
     const pdfUrl = new URL('QX-2030.PDF', indexUrl).href;

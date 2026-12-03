@@ -11,6 +11,7 @@ export function inspectPlanningPdf(
   evidence: PlanPageEvidence[];
   publishedOn?: string;
   ambiguous: boolean;
+  hasRegionalScript: boolean;
   detectedKind: DocumentKind;
   textCapped: boolean;
 }>;

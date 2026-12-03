@@ -98,11 +98,16 @@ Contributions, issues, and feature requests are welcome! Feel free to check the 
 
 This project is open-source and available under the standard MIT License.
 
-## Bengaluru planning PDF compiler
+## City planning PDF compiler
 
-Open `/city-plans/bengaluru`, enter Bengaluru or Bangalore, and choose **Compile PDFs**. The pilot discovers public documents linked by the [BMRCL Phase 3 download index](https://phase3laq.bmrc.co.in/). Document cards show the authority, cited PDF pages, reported milestones, location mentions, and file provenance. The map displays a coverage indicator. PDF findings stay off the map pending geometry verification. Exact document URLs and pages allow independent review of cases such as a notice superseding an older plan. The pilot covers this index and its planning material only.
+Open `/city-plans`, choose a pilot city and select **Compile PDFs**. Each map shows coverage alongside document cards with the authority, PDF page, reported milestone, location mentions and file provenance. PDF findings with unverified geometry stay off the map. These are selected collections, with historical documents included.
 
-The index registry restricts fetches to approved HTTPS paths and follows zero redirects. On-demand compilation limits index size, document batches, PDF bytes, parser time, and pages. Scans requiring OCR, oversized PDFs, and image-sheet links get explicit review states. Layout-based table detection is provisional. The online compiler caches derived records briefly and keeps bounded, process-local hash history for revision detection. It does not archive or republish PDFs or page snippets.
+- Bengaluru — [BMRCL Phase 3 documents](https://phase3laq.bmrc.co.in/)
+- Delhi — [Delhi Planning Department infrastructure reports](https://delhiplanning.delhi.gov.in/planning/write-volume-i)
+- Mumbai — [Mumbai Port Authority Future Port documents](https://www.mumbaiport.gov.in/show_content.php?lang=1&level=1&ls_id=157&lid=138)
+- Hyderabad — [HMDA revised development plan documents](https://www.hmda.gov.in/revised-development-plan/)
+
+The index registry restricts fetches to approved HTTPS paths and follows zero redirects. On-demand compilation limits index size, document batches, PDF bytes, parser time, and pages. Scans requiring OCR, oversized PDFs, and image-sheet links get explicit review states. Layout-based table detection is provisional. Regional-script place names can help establish city context. Milestone extraction still relies chiefly on English text and can require manual review. The online compiler caches derived records briefly and keeps bounded, process-local hash history for revision detection. It does not archive or republish PDFs or page snippets.
 
 For local PDFs, use the same extractor from the repository root. The local manifest includes bounded original text snippets from supplied files and can carry forward prior version hashes. Keep manifests with sensitive source material on the local machine.
 
@@ -111,9 +116,10 @@ node scripts/compile-planning-pdfs.mjs Bengaluru plan.pdf > manifest.json
 node scripts/compile-planning-pdfs.mjs Bengaluru --previous manifest.json plan.pdf > revised-manifest.json
 ```
 
-To exercise the production entry point in Chromium, run `npm run build` and then the smoke script. Set `PLAN_SMOKE_CHROMIUM` to the browser executable when needed. Fixture mode uses a synthetic index and PDF. Live mode makes bounded requests to the official index and its public PDFs.
+To exercise the production entry point in Chromium, run `npm run build` and then the smoke script. Set `PLAN_SMOKE_CHROMIUM` to the browser executable when needed. Fixture mode uses a synthetic index and mixed-city PDF. Outage mode checks the failed-source state. Live mode makes bounded requests to the official index and its public PDFs.
 
 ```bash
 node scripts/smoke-planning-documents.mjs fixture
-node scripts/smoke-planning-documents.mjs live
+node scripts/smoke-planning-documents.mjs live 3195 delhi
+node scripts/smoke-planning-documents.mjs outage 3195 hyderabad
 ```
