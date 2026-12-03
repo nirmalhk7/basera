@@ -5,7 +5,7 @@ import '@/components/city-plans/bengaluruPilot.css';
 
 export const metadata: Metadata = {
   title: 'Bengaluru infrastructure pilot | Basera',
-  description: 'Explore selected Bengaluru metro records and their dated official sources.',
+  description: 'Explore Bengaluru metro evidence and compile official planning documents.',
 };
 
 export default function BengaluruCityPlansPage() {
@@ -19,7 +19,7 @@ export default function BengaluruCityPlansPage() {
         <header className="mt-6 sm:mt-8">
           <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Bengaluru infrastructure pilot</h1>
           <p className="mt-2 max-w-3xl text-sm leading-relaxed text-slate-300 sm:text-base">
-            Explore selected metro records. Status reflects the milestone in each dated source. Pins mark approximate reference locations.
+            Explore metro milestones on the map and compile official planning PDFs for Bengaluru. Map pins mark approximate reference locations.
           </p>
         </header>
         <BengaluruPilot />

@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useState } from 'react';
+import { PlanDocumentPanel } from './PlanDocumentPanel';
 import { bengaluruRecords, bengaluruStatuses, type BengaluruRecord, type BengaluruStatus } from '@/domain/bengaluruPilot';
 
 const Map = dynamic(() => import('./BengaluruPilotMap').then((module) => module.BengaluruPilotMap), {
@@ -56,6 +57,7 @@ function RecordDetails({ record }: { record: BengaluruRecord }) {
 }
 
 export function BengaluruPilot() {
+  const [pdfCoverage, setPdfCoverage] = useState<string | null>(null);
   const [filter, setFilter] = useState<(typeof filters)[number]>('all');
   const [selectedId, setSelectedId] = useState(bengaluruRecords[0].id);
   const records = bengaluruRecords.filter((record) => filter === 'all' || record.status === filter);
@@ -89,6 +91,9 @@ export function BengaluruPilot() {
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,24rem)]">
         <section aria-label="Bengaluru evidence map" className="relative isolate h-[340px] overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 sm:h-[480px] lg:h-[min(640px,75dvh)] lg:min-h-[480px]">
           <Map filter={filter} selectedId={selected.id} onSelect={setSelectedId} />
+          {pdfCoverage && <p className="pointer-events-none absolute bottom-6 left-3 z-[500] rounded-full border border-amber-300/30 bg-slate-950/95 px-3 py-1 text-xs font-semibold text-amber-100">
+            {pdfCoverage}
+          </p>}
           {!hasPins && (
             <p role="status" className="pointer-events-none absolute left-3 top-3 z-[500] max-w-[calc(100%-4.25rem)] rounded-lg border border-slate-600 bg-slate-950/95 px-3 py-2 text-sm text-slate-200">
               Unknown evidence has no mappable location in this pilot.
@@ -116,6 +121,7 @@ export function BengaluruPilot() {
               </li>
             ))}
           </ul>
+          <PlanDocumentPanel onCoverage={setPdfCoverage} />
           <RecordDetails record={selected} />
         </aside>
       </div>
