@@ -1,4 +1,4 @@
-import { isSupportedLayerId, queryOverpassLayer, type CurrentOsmLayerId } from "@/server/connectors/overpass";
+import { isSupportedLayerId, queryOverpassLayer } from "@/server/connectors/overpass";
 import type { AreaSelection, ConnectorResult, LayerCoverage, LayerId, ProviderOutcome, ResearchMode, SourceReference } from "@/types/research";
 
 const OVERPASS: SourceReference = { name: "OpenStreetMap", url: "https://www.openstreetmap.org/" };
@@ -6,7 +6,7 @@ const PROVIDER_ID = "openstreetmap-overpass";
 const CACHE_TTL_MS = 15_000;
 const OVERALL_TIMEOUT_MS = 20_000;
 const PROVIDER_TIMEOUT_MS = 16_000;
-const MAX_GLOBAL_CONCURRENCY = 4;
+const LAYER_QUERY_BATCH_SIZE = 4;
 
 export interface ConnectorSupport {
   readonly layerId: LayerId;
@@ -50,7 +50,7 @@ const overpassConnector: RegisteredConnector = {
   },
   async query(area, layerId, signal) {
     if (!isSupportedLayerId(layerId)) throw new Error('Layer is not supported by OpenStreetMap.');
-    const result = await queryOverpassLayer(area, layerId as CurrentOsmLayerId, fetch, signal);
+    const result = await queryOverpassLayer(area, layerId, fetch, signal);
     return { features: result.features, coverage: coverage(layerId, result.features.length, result.truncated, result.osmBaseTimestamp), nonSpatialEvidence: [] };
   },
 };
@@ -77,28 +77,64 @@ function timeoutSignal(parent: AbortSignal, timeout: number): AbortSignal {
   return AbortSignal.any([parent, AbortSignal.timeout(timeout)]);
 }
 
-export async function orchestrateLayerQueries(area: AreaSelection, mode: ResearchMode, layerIds: readonly LayerId[], signal: AbortSignal): Promise<{ layers: readonly { layerId: LayerId; result: ConnectorResult }[]; providerOutcomes: readonly ProviderOutcome[] }> {
-  const requested = [...new Set(layerIds)];
+type LayerQueryResult = { readonly layerId: LayerId; readonly result: ConnectorResult };
+
+interface LayerQueryDispatch {
+  readonly layers: readonly LayerQueryResult[];
+  readonly providerOutcomes: readonly ProviderOutcome[];
+}
+
+export async function orchestrateLayerQueries(
+  area: AreaSelection,
+  mode: ResearchMode,
+  layerIds: readonly LayerId[],
+  signal: AbortSignal,
+): Promise<LayerQueryDispatch> {
+  const uniqueLayerIds = [...new Set(layerIds)];
   const overallSignal = timeoutSignal(signal, OVERALL_TIMEOUT_MS);
-  const outcomes: ProviderOutcome[] = [];
-  const runLayer = async (layerId: LayerId, index: number): Promise<{ index: number; layerId: LayerId; result: ConnectorResult }> => {
+  // Provider outcomes follow completion order. Layer results follow request order.
+  const providerOutcomes: ProviderOutcome[] = [];
+
+  async function queryLayer(layerId: LayerId): Promise<LayerQueryResult> {
     const connector = connectors.find((candidate) => candidate.supports(layerId, mode));
-    if (!connector) return { index, layerId, result: unavailableResult(layerId, mode) };
+    if (!connector) return { layerId, result: unavailableResult(layerId, mode) };
+
     const providerSignal = timeoutSignal(overallSignal, PROVIDER_TIMEOUT_MS);
     try {
       const result = await connector.query(area, layerId, providerSignal);
-      outcomes.push({ providerId: connector.id, provider: connector.provider, layerId, status: 'succeeded', message: 'Provider query completed.', retryable: false });
-      return { index, layerId, result };
+      providerOutcomes.push({
+        providerId: connector.id, provider: connector.provider, layerId,
+        status: 'succeeded', message: 'Provider query completed.', retryable: false,
+      });
+      return { layerId, result };
     } catch {
-      const timedOut = !signal.aborted && providerSignal.aborted;
-      outcomes.push({ providerId: connector.id, provider: connector.provider, layerId, status: signal.aborted ? 'aborted' : timedOut ? 'timed_out' : 'failed', message: 'Provider query could not be completed.', retryable: !signal.aborted });
+      const retryable = !signal.aborted;
+      const status = signal.aborted ? 'aborted' : providerSignal.aborted ? 'timed_out' : 'failed';
+      providerOutcomes.push({
+        providerId: connector.id, provider: connector.provider, layerId,
+        status, message: 'Provider query could not be completed.', retryable,
+      });
       const unavailable = unavailableResult(layerId, mode);
-      return { index, layerId, result: { ...unavailable, coverage: { ...unavailable.coverage, level: 'failed' as const, message: 'A configured provider could not complete this layer. No fallback features were generated.', sourcesChecked: [connector.provider], retryable: !signal.aborted } } };
+      return {
+        layerId,
+        result: {
+          ...unavailable,
+          coverage: {
+            ...unavailable.coverage,
+            level: 'failed',
+            message: 'A configured provider could not complete this layer. No fallback features were generated.',
+            sourcesChecked: [connector.provider],
+            retryable,
+          },
+        },
+      };
     }
-  };
-  const completed: { index: number; layerId: LayerId; result: ConnectorResult }[] = [];
-  for (let start = 0; start < requested.length; start += MAX_GLOBAL_CONCURRENCY) {
-    completed.push(...await Promise.all(requested.slice(start, start + MAX_GLOBAL_CONCURRENCY).map((layerId, offset) => runLayer(layerId, start + offset))));
   }
-  return { layers: completed.sort((a, b) => a.index - b.index).map(({ layerId, result }) => ({ layerId, result })), providerOutcomes: outcomes };
+
+  const layers: LayerQueryResult[] = [];
+  for (let start = 0; start < uniqueLayerIds.length; start += LAYER_QUERY_BATCH_SIZE) {
+    const batch = uniqueLayerIds.slice(start, start + LAYER_QUERY_BATCH_SIZE);
+    layers.push(...await Promise.all(batch.map(queryLayer)));
+  }
+  return { layers, providerOutcomes };
 }
