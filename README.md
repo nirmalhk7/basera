@@ -97,3 +97,23 @@ Contributions, issues, and feature requests are welcome! Feel free to check the 
 ## 📝 License
 
 This project is open-source and available under the standard MIT License.
+
+## Bengaluru planning PDF compiler
+
+Open `/city-plans/bengaluru`, enter Bengaluru or Bangalore, and choose **Compile PDFs**. The pilot discovers public documents linked by the [BMRCL Phase 3 download index](https://phase3laq.bmrc.co.in/). Document cards show the authority, cited PDF pages, reported milestones, location mentions, and file provenance. The map displays a coverage indicator. PDF findings stay off the map pending geometry verification. Exact document URLs and pages allow independent review of cases such as a notice superseding an older plan. The pilot covers this index and its planning material only.
+
+The index registry restricts fetches to approved HTTPS paths and follows zero redirects. On-demand compilation limits index size, document batches, PDF bytes, parser time, and pages. Scans requiring OCR, oversized PDFs, and image-sheet links get explicit review states. Layout-based table detection is provisional. The online compiler caches derived records briefly and keeps bounded, process-local hash history for revision detection. It does not archive or republish PDFs or page snippets.
+
+For local PDFs, use the same extractor from the repository root. The local manifest includes bounded original text snippets from supplied files and can carry forward prior version hashes. Keep manifests with sensitive source material on the local machine.
+
+```bash
+node scripts/compile-planning-pdfs.mjs Bengaluru plan.pdf > manifest.json
+node scripts/compile-planning-pdfs.mjs Bengaluru --previous manifest.json plan.pdf > revised-manifest.json
+```
+
+To exercise the production entry point in Chromium, run `npm run build` and then the smoke script. Set `PLAN_SMOKE_CHROMIUM` to the browser executable when needed. Fixture mode uses a synthetic index and PDF. Live mode makes bounded requests to the official index and its public PDFs.
+
+```bash
+node scripts/smoke-planning-documents.mjs fixture
+node scripts/smoke-planning-documents.mjs live
+```
