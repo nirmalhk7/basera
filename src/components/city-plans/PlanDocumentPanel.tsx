@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
+import Link from 'next/link';
+import { planCities, resolvePlanArea, type PlanCityKey } from '@/domain/planArea.mjs';
 import { FileText, Layers, MapPinOff, ScanLine } from 'lucide-react';
 import type { DocumentFormat, MilestoneStatus, PlanCompilation, PlanningDocument } from '@/domain/planDocuments';
 
@@ -81,8 +83,10 @@ function DocumentCard({ document }: { document: PlanningDocument }) {
   );
 }
 
-export function PlanDocumentPanel({ onCoverage }: { onCoverage: (coverage: string | null) => void }) {
-  const [area, setArea] = useState('Bengaluru');
+export function PlanDocumentPanel({ city, onCoverage }: { city: PlanCityKey; onCoverage: (coverage: string | null) => void }) {
+  const [area, setArea] = useState<string>(planCities[city].name);
+  const resolvedCity = resolvePlanArea(area);
+  const otherCity = resolvedCity && resolvedCity !== city ? resolvedCity : null;
   const [submittedArea, setSubmittedArea] = useState('');
   const [result, setResult] = useState<PlanCompilation | null>(null);
   const [loading, setLoading] = useState(false);
@@ -90,7 +94,7 @@ export function PlanDocumentPanel({ onCoverage }: { onCoverage: (coverage: strin
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    void compile(1);
+    if (!otherCity) void compile(1);
   }
 
   async function compile(batch: number) {
@@ -129,10 +133,14 @@ export function PlanDocumentPanel({ onCoverage }: { onCoverage: (coverage: strin
           <input className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-sm text-white focus-visible:outline-2 focus-visible:outline-cyan-300"
             value={area} onChange={(event) => setArea(event.target.value)} maxLength={100} required disabled={loading} />
         </label>
-        <button type="submit" disabled={loading || !area.trim()}
+        {otherCity ? (
+          <Link href={`/city-plans/${otherCity}`} className="rounded-lg bg-cyan-300 px-2.5 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-200">
+            Open {planCities[otherCity].name} map
+          </Link>
+        ) : <button type="submit" disabled={loading || !area.trim()}
           className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-300 px-2.5 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-200 disabled:opacity-50">
           <ScanLine size={16} aria-hidden="true" /> Compile PDFs
-        </button>
+        </button>}
       </form>
       {loading && <p role="status" className="mt-3 text-sm text-cyan-200">Checking the official index and reading PDFs…</p>}
       {error && <p role="alert" className="mt-3 text-sm text-rose-200">Planning documents could not be checked. Try again.</p>}

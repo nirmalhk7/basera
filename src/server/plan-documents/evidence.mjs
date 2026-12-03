@@ -1,10 +1,10 @@
 const kinds = [
   ['amendment', /\b(?:amendments?|corrigendum|addendum|rescission|cancellation|revocation|withdrawal|withdrawn|supersed\w*)\b/i],
   ['gazette', /\b(?:gazette|notification|government order)\b|ರಾಜ್ಯ\s*ಪತ್ರ|राजपत्र/i],
-  ['regulation', /\b(?:zoning|development control|land.?use)\s+(?:and\s+)?regulations?\b|\bbuilding bye.?laws\b/i],
+  ['regulation', /\b(?:zoning|development (?:control|promotion)|land.?use)\s+(?:and\s+)?regulations?\b|\bbuilding bye.?laws\b/i],
   ['consultation', /\b(?:consultation|stakeholders? meeting|public hearing|minutes of|meeting minutes|objections and suggestions)\b/i],
   ['map-sheet', /\b(?:land.?use|zoning|route|alignment|corridor|index)\s+(?:map|sheet)\b|\bmap sheet\b/i],
-  ['project-report', /\b(?:dpr|eia|impact assessment|project report|executive summary|master plan|development plan|regional plan)\b/i],
+  ['project-report', /\b(?:dpr|eia|impact assessment|project report|executive summary|master[ -]?plan|development plan|regional plan)\b/i],
   ['policy', /\bpolicy\b/i],
   ['government-brief', /\b(?:press release|government briefing|cabinet decision)\b/i],
 ];
@@ -24,7 +24,9 @@ const statuses = [
   ['proposed', /\b(?:proposed|draft|planned|subject to approval)\b/i],
 ];
 
-const workType = /\b(?:corridors?|bridges?|flyovers?|rail(?:way)?s?|metro|highways?|roads?|stations?|depots?|parks?|reservoirs?|drains?|pipelines?|zones?|zoning|land[- ]use|schemes?|developments?|projects?|works?|regulations?)\b/i;
+// A publisher, consultant or author credit can name another city without locating the work there.
+const attributionLine = /^(?:(?:consultants?|authors?|prepared by|technical partners?)\b|(?:m\/s\.?\s+)?(?:iit|iim)\s+)/i;
+const workType = /\b(?:corridors?|bridges?|flyovers?|rail(?:way)?s?|metro|highways?|roads?|stations?|depots?|jett(?:y|ies)|terminals?|ports?|docks?|marinas?|parks?|reservoirs?|drains?|pipelines?|zones?|zoning|land[- ]use|schemes?|developments?|projects?|works?|regulations?)\b/i;
 const referencePattern = /\b(?:notification|order|gazette|resolution|reference|ref\.?|no\.)\s*(?:no\.?\s*)?([A-Z0-9][A-Z0-9./()-]{2,39})/giu;
 const months = 'january february march april may june july august september october november december'.split(' ');
 const monthPattern = months.join('|');
@@ -47,7 +49,7 @@ function isoDate(value) {
 }
 
 function cityPattern(cities) {
-  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${cities.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}\\p{N}])`, 'iu');
+  return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${cities.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}\\p{M}\\p{N}])`, 'iu');
 }
 
 function evidenceWindows(text) {
@@ -72,7 +74,7 @@ function stageOf(value) {
 
 function firstWork(value) {
   return value.match(/(?:^|[.;])\s*(?:project|work|scheme|plan|proposal|title)\s*(?:name|title)?\s*:\s*([^;.!]{4,100})/i)?.[1]?.trim()
-    ?? value.match(/\b((?:[A-Z][\p{L}\d'-]*[ -]){1,7}(?:Corridor|Bridge|Flyover|Road|Station|Depot|Park|Reservoir|Scheme|Project|Pipeline|Plan|Extension))\b/u)?.[1];
+    ?? value.match(/\b((?:[A-Z][\p{L}\d'-]*[ -]){1,7}(?:Corridor|Bridge|Flyover|Road|Station|Depot|Jetty|Terminal|Port|Dock|Marina|Park|Reservoir|Scheme|Project|Pipeline|Plan|Extension))\b/u)?.[1];
 }
 
 function locationsFrom(value) {
@@ -84,7 +86,7 @@ function locationsFrom(value) {
 export function extractEvidence(pages, { scope, citySpecific, keepSnippets }) {
   const city = cityPattern(scope.aliases);
   const other = cityPattern(scope.otherCities);
-  const mixed = pages.some(({ text }) => other.test(text));
+  const mixed = pages.some(({ text }) => text.split('\n').some((line) => !attributionLine.test(line.trim()) && other.test(line)));
   const publication = pages.slice(0, 2)
     .flatMap(({ text }) => text.split('\n'))
     .find((line) => /^\s*(?:published(?:\s+on)?|publication date|press release dated)\s*[:–-]?\s+/i.test(line));
@@ -96,6 +98,7 @@ export function extractEvidence(pages, { scope, citySpecific, keepSnippets }) {
     const pageEvidence = [];
     for (const snippet of evidenceWindows(text)) {
       const value = snippet.normalize('NFKC').replace(/\s+/g, ' ').trim();
+      if (attributionLine.test(value)) continue;
       const inCity = city.test(value);
       const elsewhere = other.test(value);
       const heading = value.length <= 100 && !/[.!?]$/.test(value) && !statuses.some(([, pattern]) => pattern.test(value));
@@ -104,6 +107,8 @@ export function extractEvidence(pages, { scope, citySpecific, keepSnippets }) {
       const status = stageOf(value);
       const kind = classifyDocument(value);
       const work = firstWork(value);
+      const titledHeading = status !== 'unknown' && workType.test(value) && /^[\p{Lu}\p{N}\s&/-]{5,75}$/u.test(value)
+        ? value : undefined;
       const locations = locationsFrom(value);
       const extent = Array.from(value.matchAll(/\b\d+(?:[.,]\d+)?\s*(?:kilometres?|kilometers?|km|hectares?|ha|acres?|sq\.?\s*(?:km|m)|stations?)\b/gi), ([match]) => match).slice(0, 4);
       const references = Array.from(value.matchAll(referencePattern), ([, identifier]) => identifier)
@@ -122,7 +127,7 @@ export function extractEvidence(pages, { scope, citySpecific, keepSnippets }) {
       }
       // Text in different table columns may describe different rows or milestones.
       const safeStatus = table || (sheet && status !== 'proposed') ? 'unknown' : status;
-      const title = sheet ? 'Planning map sheet' : work ?? ({
+      const title = sheet ? 'Planning map sheet' : work ?? titledHeading ?? ({
         amendment: 'Amendment reference', gazette: 'Gazette or notice reference',
         regulation: 'Planning regulations', consultation: 'Consultation record',
       }[kind] ?? (safeStatus === 'unknown' ? 'Planning evidence' : 'Reported milestone'));

@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
-import { bengaluruDocumentScope, resolvePlanArea } from '@/domain/planArea.mjs';
+import { getPlanDocumentScope, planCities, resolvePlanArea, type PlanCityKey } from '@/domain/planArea.mjs';
 import type { PlanCompilation, PlanningDocument } from '@/domain/planDocuments';
 import { TtlCache } from '@/server/ttl-cache';
 import { inspectPlanningPdf } from '../../../scripts/planning-pdf-worker.mjs';
 import { discoverDocuments, DocumentTooLarge, fetchDocumentBytes, INDEX_LIMIT, PDF_LIMIT, UnexpectedDocument } from './fetch';
 import { planAuthorities, type DocumentSource } from './registry';
 
-const cache = new TtlCache<string, PlanCompilation>(4);
+const cache = new TtlCache<string, PlanCompilation>(8);
 const versions = new Map<string, { sha256: string; previousSha256?: string; expiresAt: number }>();
 const VERSION_TTL = 24 * 60 * 60 * 1_000;
 const DOCUMENT_LIMIT = 8;
@@ -31,7 +31,7 @@ function recordVersion(url: string, sha256: string): string | undefined {
   return previousSha256;
 }
 
-async function inspectDocument(source: DocumentSource, signal: AbortSignal): Promise<PlanningDocument> {
+async function inspectDocument(source: DocumentSource, city: PlanCityKey, signal: AbortSignal): Promise<PlanningDocument> {
   const { url, title, publisher, kind, indexUrl } = source;
   const record = { url, title, publisher, kind, indexUrl };
   if (source.format === 'image') {
@@ -47,7 +47,7 @@ async function inspectDocument(source: DocumentSource, signal: AbortSignal): Pro
     sha256 = createHash('sha256').update(bytes).digest('hex');
     previousSha256 = recordVersion(url, sha256);
     const result = await inspectPlanningPdf(bytes, {
-      scope: bengaluruDocumentScope, citySpecific: source.citySpecific, keepSnippets: false, pageLimit: 16,
+      scope: getPlanDocumentScope(city), citySpecific: source.citySpecific, keepSnippets: false, pageLimit: 16,
     }, signal);
     const common = {
       ...record, kind: kind === 'other' ? result.detectedKind : kind, publishedOn: result.publishedOn,
@@ -60,11 +60,13 @@ async function inspectDocument(source: DocumentSource, signal: AbortSignal): Pro
     if (!result.evidence.length) {
       return { ...common, outcome: 'unknown', format: 'text-pdf', evidence: [],
         note: result.ambiguous ? 'The city context could not be established for the candidate evidence.'
+          : result.hasRegionalScript ? 'Recognized regional-script text without a supported evidence match.'
           : 'No planning evidence could be verified in the inspected text.' };
     }
     return { ...common, outcome: 'extracted', format: 'text-pdf', evidence: result.evidence,
       note: result.textCapped ? 'Text inspection reached the extraction limit on at least one page.'
-        : result.ambiguous ? 'Some text was excluded because its city context was uncertain.' : undefined };
+        : result.ambiguous ? 'Some text was excluded because its city context was uncertain.'
+        : result.hasRegionalScript ? 'Some regional-script text may require manual review.' : undefined };
   } catch (error) {
     const unsupported = error instanceof DocumentTooLarge || error instanceof UnexpectedDocument;
     return { ...record, sha256, previousSha256, outcome: unsupported ? 'unsupported' : 'failed', format: 'unknown', evidence: [],
@@ -89,14 +91,14 @@ function deduplicateDocuments(documents: PlanningDocument[]): PlanningDocument[]
   return [...unique.values()];
 }
 
-async function compileArea(key: 'bengaluru', batch: number): Promise<PlanCompilation> {
+async function compileArea(key: PlanCityKey, batch: number): Promise<PlanCompilation> {
   const registry = planAuthorities[key];
   const signal = AbortSignal.timeout(24_000);
   const discovered = new Map<string, DocumentSource>();
   let indexChecked = true;
   for (const index of registry.indexes) {
     try {
-      const html = new TextDecoder().decode(await fetchDocumentBytes(index.url, INDEX_LIMIT, signal));
+      const html = new TextDecoder().decode(await fetchDocumentBytes(index.url, INDEX_LIMIT, signal, index.indexTimeoutMs));
       for (const source of discoverDocuments(html, index)) discovered.set(source.url, source);
     } catch {
       indexChecked = false;
@@ -108,11 +110,11 @@ async function compileArea(key: 'bengaluru', batch: number): Promise<PlanCompila
   const processed: PlanningDocument[] = [];
   // Cache callers share one bounded compilation. At most two PDF workers run at once.
   for (let index = 0; index < sources.length; index += 2) {
-    processed.push(...await Promise.all(sources.slice(index, index + 2).map((source) => inspectDocument(source, signal))));
+    processed.push(...await Promise.all(sources.slice(index, index + 2).map((source) => inspectDocument(source, key, signal))));
   }
   const documents = deduplicateDocuments(processed);
   return {
-    area: registry.area,
+    area: planCities[key].name,
     coverage: documents.some(({ outcome }) => outcome === 'extracted') ? 'partial'
       : !indexChecked || documents.some(({ outcome }) => outcome === 'failed') ? 'failed' : 'unknown',
     compiledAt: new Date().toISOString(),
@@ -121,7 +123,7 @@ async function compileArea(key: 'bengaluru', batch: number): Promise<PlanCompila
     discoveredCount: discovered.size,
     hasMore: batch < MAX_DOCUMENT_BATCH && start + DOCUMENT_LIMIT < discovered.size,
     documents,
-    note: 'Selected official Bengaluru publications. PDF-derived records have unverified geometry.',
+    note: `${planCities[key].collection}. PDF evidence has unverified geometry.`,
   };
 }
 
@@ -129,7 +131,7 @@ export async function compilePlanDocuments(input: string, batch: number): Promis
   const key = resolvePlanArea(input);
   if (!key) {
     return { area: null, coverage: 'unsupported', compiledAt: new Date().toISOString(), indexChecked: false, documents: [],
-      note: 'Coverage unknown for this area. The document pilot currently supports Bengaluru.' };
+      note: 'Coverage unknown for this area. Choose Bengaluru, Delhi, Mumbai, or Hyderabad.' };
   }
   try {
     return await cache.getOrLoad(`${key}:${batch}`, async () => {
@@ -143,7 +145,7 @@ export async function compilePlanDocuments(input: string, batch: number): Promis
     }, ({ coverage }) => coverage === 'partial' ? 15 * 60 * 1_000 : 60_000);
   } catch (error) {
     if (!(error instanceof CompilationBusy)) throw error;
-    return { area: 'Bengaluru', coverage: 'failed', compiledAt: new Date().toISOString(), indexChecked: false,
+    return { area: planCities[key].name, coverage: 'failed', compiledAt: new Date().toISOString(), indexChecked: false,
       batch, documents: [], note: 'Another document batch is compiling. Try this batch again shortly.' };
   }
 }

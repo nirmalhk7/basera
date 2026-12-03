@@ -78,8 +78,10 @@ try {
   const firstHeading = pages[0]?.text.split('\n').slice(0, 10).join(' ') ?? '';
   parentPort.postMessage({
     totalPages: pdf.numPages, inspectedPages: pages.length,
-    hasText: pages.some(({ text }) => /[\p{L}\p{N}]{3}/u.test(text)),
-    evidence, publishedOn, ambiguous, detectedKind: classifyDocument(firstHeading),
+    hasText: pages.some(({ text }) => (text.match(/\p{L}/gu)?.length ?? 0) >= 3),
+    evidence, publishedOn, ambiguous,
+    hasRegionalScript: pages.some(({ text }) => /[\p{Script=Devanagari}\p{Script=Telugu}\p{Script=Kannada}]/u.test(text)),
+    detectedKind: classifyDocument(firstHeading),
     textCapped: pages.some((page) => page.textCapped),
   });
 } finally {

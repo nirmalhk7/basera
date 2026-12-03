@@ -3,17 +3,21 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { bengaluruRecords, bengaluruStatuses, type BengaluruStatus } from '@/domain/bengaluruPilot';
+import { bengaluruRecords, bengaluruStatuses, type BengaluruRecord, type BengaluruStatus } from '@/domain/bengaluruPilot';
 
-const bounds: L.LatLngBoundsExpression = [[12.92, 77.50], [13.05, 77.80]];
+import { planCities, type PlanCityKey } from '@/domain/planArea.mjs';
+
+const noRecords: readonly BengaluruRecord[] = [];
 
 type Props = {
-  filter: 'all' | BengaluruStatus;
-  selectedId: string;
-  onSelect: (id: string) => void;
+  city: PlanCityKey;
+  filter?: 'all' | BengaluruStatus;
+  selectedId?: string;
+  onSelect?: (id: string) => void;
 };
 
-export function BengaluruPilotMap({ filter, selectedId, onSelect }: Props) {
+export function CityPlanMap({ city, filter = 'all', selectedId, onSelect }: Props) {
+  const records = city === 'bengaluru' ? bengaluruRecords : noRecords;
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markersRef = useRef(new Map<string, L.Marker>());
@@ -24,7 +28,7 @@ export function BengaluruPilotMap({ filter, selectedId, onSelect }: Props) {
 
     const map = L.map(containerRef.current, { scrollWheelZoom: false, zoomSnap: 0.25, zoomControl: false });
     L.control.zoom({ position: 'topright' }).addTo(map);
-    map.fitBounds(bounds, { padding: [20, 20] });
+    map.fitBounds(planCities[city].viewport, { padding: [20, 20] });
     const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       maxZoom: 19,
@@ -38,7 +42,7 @@ export function BengaluruPilotMap({ filter, selectedId, onSelect }: Props) {
     mapRef.current = map;
 
     const markers = markersRef.current;
-    for (const record of bengaluruRecords) {
+    for (const record of records) {
       if (!record.point) continue;
 
       const { label, color } = bengaluruStatuses[record.status];
@@ -50,7 +54,7 @@ export function BengaluruPilotMap({ filter, selectedId, onSelect }: Props) {
           iconSize: [32, 32],
         }),
       });
-      marker.on('click', () => onSelect(record.id));
+      marker.on('click', () => onSelect?.(record.id));
       marker.on('add', () => {
         const icon = marker.getElement();
         if (!icon) return;
@@ -61,7 +65,7 @@ export function BengaluruPilotMap({ filter, selectedId, onSelect }: Props) {
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault();
             event.stopPropagation();
-            onSelect(record.id);
+            onSelect?.(record.id);
           }
         });
       });
@@ -73,13 +77,13 @@ export function BengaluruPilotMap({ filter, selectedId, onSelect }: Props) {
       map.remove();
       mapRef.current = null;
     };
-  }, [onSelect]);
+  }, [city, onSelect, records]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
-    for (const record of bengaluruRecords) {
+    for (const record of records) {
       const marker = markersRef.current.get(record.id);
       if (!marker) continue;
 
@@ -90,7 +94,7 @@ export function BengaluruPilotMap({ filter, selectedId, onSelect }: Props) {
         marker.remove();
       }
     }
-  }, [filter, selectedId]);
+  }, [city, filter, records, selectedId]);
 
   return (
     <>

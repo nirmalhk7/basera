@@ -12,12 +12,12 @@ export const PDF_LIMIT = 4 * 1024 * 1024;
 export class DocumentTooLarge extends Error {}
 export class UnexpectedDocument extends Error {}
 
-export async function fetchDocumentBytes(url: string, limit: number, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
+export async function fetchDocumentBytes(url: string, limit: number, signal: AbortSignal, timeoutMs = 6_000): Promise<Uint8Array<ArrayBuffer>> {
   // Callers supply only registry URLs or index links matched to a registry rule.
   const response = await fetch(url, {
     redirect: 'error',
     cache: 'no-store',
-    signal: AbortSignal.any([signal, AbortSignal.timeout(6_000)]),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
     headers: { 'User-Agent': 'BaseraPlanning/0.1 (+https://github.com/nirmalhk7/basera)' },
     dispatcher,
   } as RequestInit & { dispatcher?: Dispatcher });
@@ -57,13 +57,15 @@ export async function fetchDocumentBytes(url: string, limit: number, signal: Abo
   return bytes;
 }
 
-const genericLabel = /^(?:download|view|click to view|pdf|image)$/i;
+const genericLabel = /^(?:download|view|click to view|pdf|image|pdf download)$/i;
 
 export function discoverDocuments(html: string, index: DocumentIndex): DocumentSource[] {
   const $ = load(html);
   const origin = new URL(index.url).origin;
   const links = new Map<string, DocumentSource>();
-  for (const element of $(index.selector)) {
+  const indexedAnchors = $(index.selector);
+  if (!indexedAnchors.length) throw new UnexpectedDocument();
+  for (const element of indexedAnchors) {
     const anchor = $(element);
     // The download section itself may be collapsed. Skip explicitly unpublished list entries.
     if (/display\s*:\s*none/i.test(anchor.closest('li, tr').attr('style') ?? '')) continue;
@@ -81,13 +83,18 @@ export function discoverDocuments(html: string, index: DocumentIndex): DocumentS
     url.hash = '';
     if (links.has(url.href)) continue;
     const label = anchor.text().replace(/\s+/g, ' ').trim();
-    const rowLabel = anchor.closest('tr').text().replace(/\s+/g, ' ').trim();
+    const rowLabel = anchor.closest('td').text().replace(/\s+/g, ' ').replace(/\s*[|–-]\s*PDF DOWNLOAD$/i, '').trim();
+    const tableLabel = anchor.closest('tr').text().replace(/\s+/g, ' ').trim();
+    const titleAttribute = anchor.attr('title')?.replace(/\s+/g, ' ').trim();
     const basename = decodedPath.split('/').at(-1) ?? '';
-    const title = (label && !genericLabel.test(label) ? label : rowLabel || basename).slice(0, 150);
+    const contextualTitle = [titleAttribute, rowLabel, tableLabel].find((part) => part && !genericLabel.test(part));
+    const title = (label && !genericLabel.test(label) ? label : contextualTitle || basename).slice(0, 150);
+    if (index.allowedTitle && !index.allowedTitle.test(title)) continue;
     const format = /\.pdf$/i.test(basename) ? 'pdf' : 'image';
+    const kind = index.mapSheetTitle?.test(title) ? 'map-sheet' : classifyDocument(`${title} ${basename}`);
     links.set(url.href, {
       url: url.href, title, publisher: index.publisher, indexUrl: index.url, citySpecific: index.citySpecific,
-      kind: classifyDocument(`${title} ${basename}`), format,
+      kind, format,
     });
     if (links.size >= 60) break;
   }

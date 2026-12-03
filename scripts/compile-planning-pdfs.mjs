@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { open } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { bengaluruDocumentScope, resolvePlanArea } from '../src/domain/planArea.mjs';
+import { getPlanDocumentScope, planCities, resolvePlanArea } from '../src/domain/planArea.mjs';
 import { inspectPlanningPdf } from './planning-pdf-worker.mjs';
 
 const PDF_LIMIT = 4 * 1024 * 1024;
@@ -28,8 +28,9 @@ async function readFileWithinLimit(path, limit) {
 }
 
 async function compileLocal(area, args) {
-  if (!area || !resolvePlanArea(area) || !args.length) {
-    throw new Error('Usage: node scripts/compile-planning-pdfs.mjs Bengaluru [--previous manifest.json] plan.pdf [plan.pdf ...]');
+  const city = area ? resolvePlanArea(area) : null;
+  if (!city || !args.length) {
+    throw new Error('Usage: node scripts/compile-planning-pdfs.mjs <city> [--previous manifest.json] plan.pdf [plan.pdf ...]');
   }
   let previous = { files: [] };
   if (args[0] === '--previous') {
@@ -57,7 +58,7 @@ async function compileLocal(area, args) {
         .filter((hash) => typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash) && hash !== sha256))].slice(-8);
       const duplicate = hashes.get(sha256);
       const extraction = duplicate ? undefined : await inspectPlanningPdf(bytes, {
-        scope: bengaluruDocumentScope, citySpecific: false, keepSnippets: true, pageLimit: 32,
+        scope: getPlanDocumentScope(city), citySpecific: false, keepSnippets: true, pageLimit: 32,
       }, signal);
       const outcome = duplicate ? 'duplicate' : !extraction.hasText ? 'unsupported' : extraction.evidence.length ? 'extracted' : 'unknown';
       files.push({ url, sha256, revisions, outcome, duplicateOf: duplicate, ...extraction });
@@ -66,7 +67,7 @@ async function compileLocal(area, args) {
       files.push({ url, sha256, outcome: 'failed', error: error instanceof Error ? error.message : 'Inspection failed.' });
     }
   }
-  return { area: 'Bengaluru', compiledAt: new Date().toISOString(), files };
+  return { area: planCities[city].name, compiledAt: new Date().toISOString(), files };
 }
 
 try {

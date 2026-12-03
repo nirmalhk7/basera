@@ -1,3 +1,5 @@
+import type { PlanCityName } from './planArea.mjs';
+
 export type DocumentKind = 'policy' | 'government-brief' | 'project-report' | 'consultation' | 'gazette' | 'amendment' | 'regulation' | 'map-sheet' | 'other';
 export type DocumentFormat = 'text-pdf' | 'pdf-needs-ocr' | 'vector-sheet' | 'raster-sheet' | 'mixed-sheet' | 'pdf-sheet-unclassified' | 'image-sheet' | 'unknown';
 export type MilestoneStatus = 'approved' | 'construction' | 'consultation' | 'proposed' | 'tendered' | 'completed' | 'cancelled' | 'unknown';
@@ -36,7 +38,7 @@ export interface PlanningDocument {
 }
 
 export interface PlanCompilation {
-  readonly area: 'Bengaluru' | null;
+  readonly area: PlanCityName | null;
   readonly coverage: 'partial' | 'unsupported' | 'failed' | 'unknown';
   readonly compiledAt: string;
   readonly indexChecked: boolean;
