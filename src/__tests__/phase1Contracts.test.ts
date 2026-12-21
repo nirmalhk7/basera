@@ -72,6 +72,30 @@ describe('Phase 1 contracts', () => {
     expect(classifyGeometryContainment(enclosingPolygon, square)).toBe('intersects');
   });
 
+  it('labels a filled polygon that surrounds an excluded area as intersects', () => {
+    const hole = [[77.4, 28.4], [77.6, 28.4], [77.6, 28.6], [77.4, 28.6], [77.4, 28.4]] as const;
+    const areaWithHole: AreaGeometry = { type: 'Polygon', coordinates: [...square.coordinates, hole] };
+    const exterior = [[77.2, 28.2], [77.8, 28.2], [77.8, 28.8], [77.2, 28.8], [77.2, 28.2]] as const;
+    const largerHole = [[77.3, 28.3], [77.7, 28.3], [77.7, 28.7], [77.3, 28.7], [77.3, 28.3]] as const;
+
+    expect(classifyGeometryContainment({ type: 'Polygon', coordinates: [exterior] }, areaWithHole)).toBe('intersects');
+    expect(classifyGeometryContainment({ type: 'Polygon', coordinates: [exterior, largerHole] }, areaWithHole)).toBe('inside');
+  });
+
+  it('labels multipart features with inside and outside components as intersects', () => {
+    expect(classifyGeometryContainment({
+      type: 'MultiLineString',
+      coordinates: [[[77.2, 28.2], [77.4, 28.4]], [[79, 28], [79, 29]]],
+    }, square)).toBe('intersects');
+    expect(classifyGeometryContainment({
+      type: 'MultiPolygon',
+      coordinates: [
+        [[[77.2, 28.2], [77.4, 28.2], [77.4, 28.4], [77.2, 28.2]]],
+        [[[79.2, 28.2], [79.4, 28.2], [79.4, 28.4], [79.2, 28.2]]],
+      ],
+    }, square)).toBe('intersects');
+  });
+
   it('builds a per-area catalog with canonical availability states', async () => {
     const current = await buildAreaCatalog(area, 'current');
     const future = await buildAreaCatalog(area, 'future');

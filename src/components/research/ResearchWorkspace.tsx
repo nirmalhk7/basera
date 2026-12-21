@@ -102,6 +102,7 @@ export function ResearchWorkspace() {
   const [searchSource, setSearchSource] = useState<AreaSearchSource | null>(null);
   const [pendingArea, setPendingArea] = useState<AreaSearchResult | null>(null);
   const [confirmedArea, setConfirmedArea] = useState<AreaSelection | null>(null);
+  const [areaConfirmation, setAreaConfirmation] = useState(0);
   const [hasSearched, setHasSearched] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -175,19 +176,22 @@ export function ResearchWorkspace() {
 
   const confirmArea = useCallback(() => {
     if (!pendingArea) return;
+    setPendingArea(null);
+    resetBoundaryEdit();
+    if (confirmedArea && hasSameBoundary(confirmedArea, pendingArea)) return;
+
     layerAbortRef.current?.abort();
     catalogAbortRef.current?.abort();
     setConfirmedArea(pendingArea);
-    setPendingArea(null);
+    setAreaConfirmation((confirmation) => confirmation + 1);
     setSelectedFeature(null);
     setFeaturesByMode(initialFeatures);
     setCoverageByMode(initialCoverage);
     setCatalogByMode(initialCatalog);
     layerCacheRef.current.clear();
     setLayerError(null);
-    setLoadingLayerIds([]);
-    resetBoundaryEdit();
-  }, [pendingArea, resetBoundaryEdit]);
+    setLoadingLayerIds(selectedLayerIds[mode]);
+  }, [confirmedArea, mode, pendingArea, resetBoundaryEdit, selectedLayerIds]);
 
   const startBoundaryEdit = useCallback(() => {
     if (!confirmedArea || isEditingBoundary) return;
@@ -285,7 +289,7 @@ export function ResearchWorkspace() {
       }
     })();
     return () => controller.abort();
-  }, [confirmedAreaId, mode]);
+  }, [areaConfirmation, confirmedAreaId, mode]);
 
   const toggleLayer = useCallback((layerId: LayerId) => {
     if (!confirmedArea) return;
@@ -337,7 +341,9 @@ export function ResearchWorkspace() {
         setConfirmedArea((previous) => previous && hasSameBoundary(previous, payload.area) ? previous : payload.area);
         const features = payload.layers.flatMap((layer) => layer.features);
         const coverage = coverageViews(payload.layers);
-        layerCacheRef.current.set(cacheKey, { features, coverage });
+        if (payload.layers.every(({ coverage: layerCoverage }) => !layerCoverage.retryable)) {
+          layerCacheRef.current.set(cacheKey, { features, coverage });
+        }
         setFeaturesByMode((previous) => ({ ...previous, [mode]: features }));
         setCoverageByMode((previous) => ({ ...previous, [mode]: coverage }));
       } catch (error) {
@@ -348,12 +354,14 @@ export function ResearchWorkspace() {
     })();
 
     return () => controller.abort();
-  }, [confirmedAreaId, mode, selectedLayerIds]);
+  }, [areaConfirmation, confirmedAreaId, mode, selectedLayerIds]);
 
   const activeLayers = selectedLayerIds[mode];
-  const stageEvidence = stage ? evidenceForStage(featuresByMode[mode], stage) : null;
+  const activeFeatures = featuresByMode[mode].filter(({ layerId }) => activeLayers.includes(layerId));
+  const stageEvidence = stage ? evidenceForStage(activeFeatures, stage) : null;
 
   function chooseMode(candidate: ResearchMode) {
+    if (candidate === mode) return;
     setMode(candidate);
     setSelectedFeature(null);
     setLayerError(null);
@@ -368,6 +376,7 @@ export function ResearchWorkspace() {
   function chooseStage(candidate: DevelopmentStage) {
     const next = developmentStages.find(({ key }) => key === candidate);
     if (next) {
+      if (candidate !== stage) setSelectedFeature(null);
       setStage(candidate);
       chooseMode(next.mode);
     }
@@ -404,7 +413,7 @@ export function ResearchWorkspace() {
           {boundaryError ? <p role="alert" className="px-5 pb-3 text-sm text-rose-300">{boundaryError}</p> : null}
           {layerError ? <p role="alert" className="px-5 pb-5 text-sm text-rose-300">{layerError}</p> : null}
         </aside>
-        <div className="order-1 lg:order-2"><ResearchMap area={confirmedArea} features={stageEvidence?.onMap ?? featuresByMode[mode].filter(canMapFeature)} selectedFeatureId={selectedFeature?.id ?? null} onSelectFeature={setSelectedFeature} isEditingBoundary={isEditingBoundary} draftBoundary={draftBoundary} showDraftPreview={showDraftPreview} isSavingBoundary={isSavingBoundary} onBoundaryPoint={addBoundaryPoint} onUndoBoundaryPoint={undoBoundaryPoint} onShowDraftPreviewChange={setShowDraftPreview} onFinishBoundary={finishBoundaryEdit} onCancelBoundary={resetBoundaryEdit} /></div>
+        <div className="order-1 lg:order-2"><ResearchMap area={confirmedArea} features={stageEvidence?.onMap ?? activeFeatures.filter(canMapFeature)} selectedFeatureId={selectedFeature?.id ?? null} onSelectFeature={setSelectedFeature} isEditingBoundary={isEditingBoundary} draftBoundary={draftBoundary} showDraftPreview={showDraftPreview} isSavingBoundary={isSavingBoundary} onBoundaryPoint={addBoundaryPoint} onUndoBoundaryPoint={undoBoundaryPoint} onShowDraftPreviewChange={setShowDraftPreview} onFinishBoundary={finishBoundaryEdit} onCancelBoundary={resetBoundaryEdit} /></div>
         <div id="selected-map-evidence" className="order-3"><EvidencePanel feature={selectedFeature} areaLabel={confirmedArea?.displayName} /></div>
       </div>
     </main>

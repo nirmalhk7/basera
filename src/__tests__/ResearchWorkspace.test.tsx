@@ -256,6 +256,84 @@ describe('ResearchWorkspace orchestration', () => {
     expect(screen.getByText('Test operator')).toBeInTheDocument();
   });
 
+  it('keeps loaded features when the same boundary is confirmed again', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ results: [area] }))
+      .mockResolvedValueOnce(jsonResponse({ layers: [] }))
+      .mockResolvedValueOnce(jsonResponse(layerResponse('healthcare', [feature], 'available')));
+    render(<ResearchWorkspace />);
+
+    await searchAndConfirm();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Healthcare/i }));
+    await screen.findByRole('button', { name: 'Select returned evidence (1)' });
+
+    fireEvent.click(screen.getByRole('button', { name: /Pune, Maharashtra, India/ }));
+    click('Confirm area');
+    expect(screen.getByRole('button', { name: 'Select returned evidence (1)' })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('preserves evidence and coverage when the active mode is selected again', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ results: [area] }))
+      .mockResolvedValueOnce(jsonResponse({ layers: [] }))
+      .mockResolvedValueOnce(jsonResponse(layerResponse('healthcare', [feature], 'available')));
+    render(<ResearchWorkspace />);
+
+    await searchAndConfirm();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Healthcare/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Select returned evidence (1)' }));
+
+    click('current');
+    expect(screen.queryByText('Loading', { exact: true })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open original source' })).toHaveAttribute('href', feature.source.url);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('queries a retryable layer response again when the layer is enabled again', async () => {
+    const retryable = layerResponse('healthcare', [], 'unavailable');
+    const [layer] = retryable.layers;
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ results: [area] }))
+      .mockResolvedValueOnce(jsonResponse({ layers: [] }))
+      .mockResolvedValueOnce(jsonResponse({
+        ...retryable,
+        layers: [{ ...layer, coverage: { ...layer.coverage, level: 'failed', retryable: true } }],
+      }))
+      .mockResolvedValueOnce(jsonResponse(layerResponse('healthcare', [feature], 'available')));
+    render(<ResearchWorkspace />);
+
+    await searchAndConfirm();
+    const healthcare = screen.getByRole('checkbox', { name: /Healthcare/i });
+    fireEvent.click(healthcare);
+    await screen.findAllByText('failed', { exact: true });
+    fireEvent.click(healthcare);
+    fireEvent.click(healthcare);
+    await screen.findByRole('button', { name: 'Select returned evidence (1)' });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('hides an unchecked layer even when refreshing the remaining layers fails', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ results: [area] }))
+      .mockResolvedValueOnce(jsonResponse({ layers: [] }))
+      .mockResolvedValueOnce(jsonResponse(layerResponse('healthcare', [feature], 'available')))
+      .mockResolvedValueOnce(jsonResponse(layerResponse('healthcare', [feature], 'available')))
+      .mockResolvedValueOnce(errorResponse('Road source unavailable'));
+    render(<ResearchWorkspace />);
+
+    await searchAndConfirm();
+    const healthcare = screen.getByRole('checkbox', { name: /Healthcare/i });
+    fireEvent.click(healthcare);
+    await screen.findByRole('button', { name: 'Select returned evidence (1)' });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Road network/i }));
+    await waitFor(() => expect(screen.queryByText('Loading', { exact: true })).not.toBeInTheDocument());
+    fireEvent.click(healthcare);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Road source unavailable');
+    expect(screen.getByRole('button', { name: 'Select returned evidence (0)' })).toBeInTheDocument();
+  });
+
   it('shows future unavailability only when the API reports it', async () => {
     fetchMock
       .mockResolvedValueOnce(jsonResponse({ results: [area] }))

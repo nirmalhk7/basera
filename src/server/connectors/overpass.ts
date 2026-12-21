@@ -206,7 +206,9 @@ function geometryFromElement(element: OsmElement): {
   if (positions.length === 1) {
     return { geometry: { type: "Point", coordinates: positions[0] }, positions, geography: "exact" };
   }
-  if (positions.length >= 4 && positionsEqual(positions[0], positions[positions.length - 1])) {
+  const tags = element.tags;
+  const linear = tags?.area === "no" || (tags?.area !== "yes" && Boolean(tags?.highway));
+  if (!linear && positions.length >= 4 && positionsEqual(positions[0], positions[positions.length - 1])) {
     return { geometry: { type: "Polygon", coordinates: [positions] }, positions, geography: "exact" };
   }
   return { geometry: { type: "LineString", coordinates: positions }, positions, geography: "exact" };
@@ -298,7 +300,7 @@ function normalizedFeature(
   fetchedAt: string,
 ): ResearchFeature | null {
   const containment = classifyGeometryContainment(resolved.geometry, areaGeometry);
-  if (containment === "outside") return null;
+  if (containment === "outside" || (containment === "intersects" && resolved.geometry.type === "Point")) return null;
   const sourceUrl = `https://www.openstreetmap.org/${element.type}/${element.id}`;
   const category = elementCategory(element, layerId).replace(/_/g, " ");
   return {
