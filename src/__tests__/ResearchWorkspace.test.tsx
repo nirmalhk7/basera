@@ -287,6 +287,9 @@ describe('ResearchWorkspace orchestration', () => {
     click('current');
     expect(screen.queryByText('Loading', { exact: true })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open original source' })).toHaveAttribute('href', feature.source.url);
+    click('Existing conditions');
+    expect(screen.getByRole('heading', { name: 'No evidence selected' })).toBeInTheDocument();
+    expect(screen.queryByText('Loading', { exact: true })).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
