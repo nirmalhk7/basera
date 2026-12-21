@@ -27,4 +27,5 @@ This version has breaking changes — APIs, conventions, and file structure may 
 ## 3. Workflow Rules
 - **No Placeholders:** If you are building UI components, make them functional and aesthetically pleasing immediately. Do not leave "TODO: Add content" placeholders.
 - **Testing:** Ensure that tests (Vitest) pass before finalizing major features, specifically for geographic utilities and parsers.
-- **Commiting:** After user confirmation of code correctness, commit the changes using `git commit` with a concise, descriptive message.
+- **Routine changes:** Verify the work, commit with a concise, descriptive message, and open a pull request without a separate correctness confirmation.
+- **Routine merges:** When the user has requested the merge, confirm required CI is green on the current PR head and all review requirements are met before merging. The existing automatic Vercel production rollout from `main` needs no separate confirmation. Verify CI and the rollout against the resulting `main` commit. Manual production deployments and unusual, high-impact, or destructive changes require separate authorization.
