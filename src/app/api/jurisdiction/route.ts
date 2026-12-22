@@ -14,9 +14,26 @@ type JurisdictionFeature = {
 };
 type JurisdictionFeatureCollection = { features: JurisdictionFeature[] };
 
+// The loaded snapshot is immutable, so ring bounds can be reused across requests.
+const ringBounds = new WeakMap<Coordinate[], [number, number, number, number]>();
+
 // Point-in-polygon ray-casting algorithm
-function isPointInPolygon(point: [number, number], vs: [number, number][]): boolean {
+function isPointInPolygon(point: Coordinate, vs: Coordinate[]): boolean {
   const x = point[0], y = point[1];
+  let bounds = ringBounds.get(vs);
+  if (!bounds) {
+    let west = Infinity, south = Infinity, east = -Infinity, north = -Infinity;
+    for (const [lng, lat] of vs) {
+      west = Math.min(west, lng);
+      south = Math.min(south, lat);
+      east = Math.max(east, lng);
+      north = Math.max(north, lat);
+    }
+    bounds = [west, south, east, north];
+    ringBounds.set(vs, bounds);
+  }
+  const [west, south, east, north] = bounds;
+  if (x < west || x > east || y < south || y > north) return false;
   let inside = false;
   for (let i = 0, j = vs.length - 1; i < vs.length; j = i++) {
     const xi = vs[i][0], yi = vs[i][1];
@@ -248,6 +265,8 @@ export async function GET(req: NextRequest) {
       if (matched) break; // Exact polygon match found!
     } else if (geom.type === 'Point') {
       const coords = geom.coordinates; // [lng, lat]
+      // This latitude gap alone exceeds the 15 km search radius.
+      if (Math.abs(lat - coords[1]) > 0.14) continue;
       const dist = getDistanceKm(lat, lng, coords[1], coords[0]);
       if (dist < 15 && dist < minDistance) {
         minDistance = dist;
