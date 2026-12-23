@@ -185,6 +185,7 @@ describe("Overpass connector", () => {
         { type: "node", id: 10, lat: 28.5, lon: 77.5, tags: { amenity: "hospital", name: "Recorded Hospital" } },
         { type: "node", id: 11, lat: 29.2, lon: 77.5, tags: { amenity: "hospital" } },
         { type: "way", id: 12, tags: { amenity: "hospital" } },
+        { type: "node", id: 14, lat: 28.5, lon: 77, tags: { amenity: "hospital" } },
         { type: "relation", id: 13, geometry: [{ lat: 28.5, lon: 77.5 }], tags: { amenity: "hospital" } },
       ],
     }), { status: 200 }));
@@ -294,6 +295,24 @@ describe("Overpass connector", () => {
 
     expect(result.features).toHaveLength(1);
     expect(result.features[0].containment).toBe("intersects");
+  });
+
+  it("keeps a closed road as a line while honoring explicit highway areas", async () => {
+    const geometry = [
+      { lat: 28.2, lon: 77.2 }, { lat: 28.2, lon: 77.4 },
+      { lat: 28.4, lon: 77.4 }, { lat: 28.2, lon: 77.2 },
+    ];
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      elements: [
+        { type: "way", id: 41, geometry, tags: { highway: "residential", junction: "roundabout" } },
+        { type: "way", id: 42, geometry, tags: { highway: "pedestrian", area: "yes" } },
+      ],
+    }), { status: 200 }));
+
+    const result = await queryOverpassLayer(area, "roads", fetchMock as typeof fetch);
+    expect(result.features.map(({ id, geometry }) => [id, geometry?.type])).toEqual([
+      ["osm:way/41", "LineString"], ["osm:way/42", "Polygon"],
+    ]);
   });
 
   it("marks an exact configured output cap as truncated", async () => {

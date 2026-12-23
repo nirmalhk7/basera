@@ -10,6 +10,10 @@ const coverageLabels: Record<PlanCompilation['coverage'], string> = {
   partial: 'Partial coverage', unsupported: 'Coverage unknown', failed: 'Source check failed', unknown: 'Evidence unknown',
 };
 
+function coverageSummary(coverage: PlanCompilation['coverage']): string {
+  return coverage === 'partial' ? 'PDF evidence · unmapped' : coverageLabels[coverage];
+}
+
 const outcomeLabels: Record<PlanningDocument['outcome'], string> = {
   extracted: 'Pages matched', unknown: 'Evidence unknown', unsupported: 'Needs review', failed: 'Source failed',
 };
@@ -97,12 +101,12 @@ export function PlanDocumentPanel({ city, onCoverage }: { city: PlanCityKey; onC
     if (!otherCity) void compile(1);
   }
 
-  async function compile(batch: number) {
+  async function compile(batch: number, preserveBatch = false) {
     if (loading || !area.trim()) return;
     setLoading(true);
     setSubmittedArea(area.trim());
     setError(false);
-    setResult(null);
+    if (!preserveBatch) setResult(null);
     onCoverage('Checking planning documents');
     try {
       const params = new URLSearchParams({ area: area.trim(), batch: String(batch) });
@@ -111,11 +115,14 @@ export function PlanDocumentPanel({ city, onCoverage }: { city: PlanCityKey; onC
       });
       if (!response.ok) throw new Error('Compilation unavailable');
       const compilation = await response.json() as PlanCompilation;
+      if (preserveBatch && compilation.coverage === 'failed' && compilation.documents.length === 0) {
+        throw new Error('Requested batch unavailable');
+      }
       setResult(compilation);
-      onCoverage(compilation.coverage === 'partial' ? 'PDF evidence · unmapped' : coverageLabels[compilation.coverage]);
+      onCoverage(coverageSummary(compilation.coverage));
     } catch {
       setError(true);
-      onCoverage('Source check failed');
+      onCoverage(preserveBatch && result ? coverageSummary(result.coverage) : coverageLabels.failed);
     } finally {
       setLoading(false);
     }
@@ -161,10 +168,10 @@ export function PlanDocumentPanel({ city, onCoverage }: { city: PlanCityKey; onC
         </>}
         {result.batch && (result.batch > 1 || result.hasMore) && (
           <nav aria-label="Document batches" className="mt-3 flex items-center justify-between gap-1 text-xs text-slate-300">
-            <button type="button" disabled={result.batch === 1 || area.trim() !== submittedArea} onClick={() => void compile((result.batch ?? 1) - 1)}
+            <button type="button" disabled={loading || result.batch === 1 || area.trim() !== submittedArea} onClick={() => void compile((result.batch ?? 1) - 1, true)}
               className="rounded-md border border-slate-700 px-2 py-1.5 hover:bg-slate-800 disabled:opacity-35">Previous batch</button>
             <span>Batch {result.batch}</span>
-            <button type="button" disabled={!result.hasMore || area.trim() !== submittedArea} onClick={() => void compile((result.batch ?? 1) + 1)}
+            <button type="button" disabled={loading || !result.hasMore || area.trim() !== submittedArea} onClick={() => void compile((result.batch ?? 1) + 1, true)}
               className="rounded-md border border-slate-700 px-2 py-1.5 hover:bg-slate-800 disabled:opacity-35">Next batch</button>
           </nav>
         )}

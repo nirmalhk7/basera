@@ -128,10 +128,30 @@ function containmentForPositions(
   return hasInteriorPosition || hasBoundaryContact || crossesBoundary ? "intersects" : "outside";
 }
 
-function areaHasPositionInsideFeature(featureGeometry: AreaGeometry, areaGeometry: AreaGeometry): boolean {
-  const areaPolygons = areaGeometry.type === "Polygon" ? [areaGeometry.coordinates] : areaGeometry.coordinates;
-  return areaPolygons.some((rings) => rings[0].some((position) =>
-    isPointStrictlyInsideAreaGeometry(position, featureGeometry)));
+type Containment = "inside" | "intersects" | "outside";
+
+function polygonContainment(
+  polygon: Extract<AreaGeometry, { type: "Polygon" }>,
+  area: AreaGeometry,
+): Containment {
+  const [exterior, ...featureHoles] = polygon.coordinates;
+  const containment = containmentForPositions(exterior, area, true);
+  if (containment === "intersects" || featureHoles.some((ring) => containmentForPositions(ring, area, true) === "intersects")) {
+    return "intersects";
+  }
+
+  // An entire area boundary can lie in the filled polygon without crossing its edges.
+  const areaPolygons = area.type === "Polygon" ? [area.coordinates] : area.coordinates;
+  const enclosedBoundary = areaPolygons.some(([outer, ...holes]) =>
+    (containment === "inside" ? holes : [outer]).some((ring) =>
+      ring.some((position) => isPointStrictlyInsideAreaGeometry(position, polygon))));
+  return enclosedBoundary ? "intersects" : containment;
+}
+
+function combineContainment(results: Containment[]): Containment {
+  if (results.every((result) => result === "outside")) return "outside";
+  if (results.every((result) => result === "inside")) return "inside";
+  return "intersects";
 }
 
 export function classifyGeometryContainment(
@@ -146,22 +166,11 @@ export function classifyGeometryContainment(
     return containmentForPositions(geometry.coordinates, areaGeometry, false);
   }
   if (geometry.type === "MultiLineString") {
-    const results = geometry.coordinates.map((line) => containmentForPositions(line, areaGeometry, false));
-    return results.includes("intersects") ? "intersects" : results.includes("inside") ? "inside" : "outside";
+    return combineContainment(geometry.coordinates.map((line) => containmentForPositions(line, areaGeometry, false)));
   }
-  if (geometry.type === "Polygon") {
-    const containment = containmentForPositions(geometry.coordinates[0], areaGeometry, true);
-    return containment === "outside" && areaHasPositionInsideFeature(geometry, areaGeometry)
-      ? "intersects"
-      : containment;
-  }
-  const results = geometry.coordinates.map((polygon) => {
-    const containment = containmentForPositions(polygon[0], areaGeometry, true);
-    return containment === "outside" && areaHasPositionInsideFeature({ type: "Polygon", coordinates: polygon }, areaGeometry)
-      ? "intersects"
-      : containment;
-  });
-  return results.includes("intersects") ? "intersects" : results.includes("inside") ? "inside" : "outside";
+  if (geometry.type === "Polygon") return polygonContainment(geometry, areaGeometry);
+  return combineContainment(geometry.coordinates.map((coordinates) =>
+    polygonContainment({ type: "Polygon", coordinates }, areaGeometry)));
 }
 
 function segmentIsStrictlyInsidePolygon(start: Position, end: Position, rings: readonly (readonly Position[])[]): boolean {
