@@ -19,6 +19,13 @@ try {
     for (const viewport of [{width: 1440, height: 900}, {width: 390, height: 844}, {width: 320, height: 800}]) {
       const page = await browser.newPage({ viewport });
       await page.clock.install();
+      await page.addInitScript(() => {
+        window.__storageWrites = 0;
+        for (const method of ['setItem', 'removeItem', 'clear']) {
+          const original = Storage.prototype[method];
+          Storage.prototype[method] = function (...args) { window.__storageWrites += 1; return original.apply(this, args); };
+        }
+      });
       const errors = [];
       let queryCount = 0;
       let planCount = 0;
@@ -155,6 +162,7 @@ try {
       await page.getByText(/Dashed outline: approximate geography/).waitFor();
       await page.getByRole('button', { name: 'Recenter area' }).click();
       const requestsBeforeRefine = queryCount;
+      const storageBeforeRefine = await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length, writes: window.__storageWrites }));
       await page.getByRole('button', { name: 'Refine returned evidence' }).click();
       await map.scrollIntoViewIfNeeded();
       const bounds = await boundary.boundingBox();
@@ -167,6 +175,7 @@ try {
       await page.clock.fastForward('30:01');
       await page.getByText(/Temporary refinement expired/).waitFor();
       assert.equal(queryCount, requestsBeforeRefine);
+      assert.deepEqual(await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length, writes: window.__storageWrites })), storageBeforeRefine);
       await page.getByText(/Observation freshness: stale/).waitFor();
       const staleDownload = page.waitForEvent('download');
       await page.getByRole('button', { name: 'Download source summary' }).click();
