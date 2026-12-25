@@ -1,4 +1,5 @@
 import type { GeoPosition } from '@/types/research';
+import { validateEditableAreaGeometry } from '@/utils/researchGeometry';
 
 const EARTH_RADIUS_METRES = 6371008.8;
 const radians = (degrees: number) => degrees * Math.PI / 180;
@@ -27,4 +28,14 @@ export function measureArea(points: readonly GeoPosition[]): number {
     sum += radians(lon2 - lon1) * (2 + Math.sin(radians(lat1)) + Math.sin(radians(lat2)));
   }
   return Math.abs(sum * EARTH_RADIUS_METRES ** 2 / 2);
+}
+
+/** Validate a measurement ring before computing an area; no result for invalid sketches. */
+export function validMeasurementArea(points: readonly GeoPosition[]): boolean {
+  if (points.length < 3 || new Set(points.map(([lon, lat]) => `${lon},${lat}`)).size !== points.length) return false;
+  return validateEditableAreaGeometry({ type: 'Polygon', coordinates: [[...points, points[0]]] }).valid;
+}
+
+export function formatDistance(metres: number): string {
+  return metres < 1000 ? `${metres.toFixed(1)} m` : `${(metres / 1000).toFixed(2)} km`;
 }

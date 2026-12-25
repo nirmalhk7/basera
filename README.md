@@ -41,6 +41,9 @@ Points must be inside the selected boundary. Lines and polygons that cross it ar
 - Query 13 capped Current OpenStreetMap layers using a compact area identity.
 - Keep source failures, unavailable layers, partial coverage, and successful empty results distinct.
 - Browse and filter returned layer features by name, layer, or source, then inspect their provenance without storing a permanent area profile. Coverage can be incomplete; consult each layer’s status.
+- Point-only search results can be located and used to draw a temporary in-tab boundary. It expires after 15 minutes and does not query sources; layers are unavailable for that temporary boundary.
+- Download a browser-created JSON source and coverage summary for queried layers. It excludes feature text, attributes, and geometry.
+- In Future mode, an explicitly confirmed Bengaluru city area can request BMRCL Phase 3 document context. Records stay off map and do not establish parcel fit; coverage remains partial.
 - Recenter the map and use the metric scale, or draw temporary approximate distance and area measurements. Measurements use a spherical Earth approximation and are not surveys or confirmed boundaries.
 
 ## 🛠️ Tech Stack

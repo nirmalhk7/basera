@@ -9,7 +9,7 @@ const server = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'star
 let output = '';
 server.stdout.on('data', (chunk) => { output += chunk; });
 server.stderr.on('data', (chunk) => { output += chunk; });
-const area = { id: 'synthetic', name: 'Test area', displayName: 'Test area, India', source: { name: 'Fixture', url: 'https://example.com' }, geometry: { type: 'Polygon', coordinates: [[[73.7,18.4],[73.9,18.4],[73.9,18.6],[73.7,18.4]]] }, bbox: [73.7,18.4,73.9,18.6] };
+const area = { id: 'synthetic', name: 'Bengaluru', displayName: 'Test area, India', source: { name: 'Fixture', url: 'https://example.com' }, geometry: { type: 'Polygon', coordinates: [[[73.7,18.4],[73.9,18.4],[73.9,18.6],[73.7,18.4]]] }, bbox: [73.7,18.4,73.9,18.6] };
 const feature = { id: 'node/1', layerId: 'healthcare', title: 'Synthetic clinic', geometry: { type: 'Point', coordinates: [73.85,18.5] }, mode: 'current', status: 'operational', impact: 'unclear', explanation: 'Synthetic fixture', source: { name: 'Fixture source', url: 'https://example.com', sourceType: 'community', fetchedAt: '2026-01-01T00:00:00Z' }, confidence: { evidence: 'medium', geography: 'exact' } };
 try {
   for (let i = 0; i < 100 && !output.includes('Ready in'); i++) { assert.equal(server.exitCode, null, output); await sleep(200); }
@@ -24,12 +24,13 @@ try {
       await page.route('**/*', async (route) => {
         const url = new URL(route.request().url());
         if (url.origin !== origin) return route.abort();
-        if (url.pathname === '/api/areas/search') return route.fulfill({ json: { results: [area], source: null } });
+        if (url.pathname === '/api/areas/search') return route.fulfill({ json: { results: [url.searchParams.get('q') === 'Second area' ? { ...area, id: 'osm:relation/2', name: 'Second area', displayName: 'Second area, India' } : area], source: null } });
+        if (url.pathname === '/api/plans/documents') return route.fulfill({ json: { area: 'Bengaluru', coverage: 'partial', compiledAt: '2026-01-01', indexChecked: true, note: 'Synthetic partial compilation', documents: [{ title: 'Synthetic report', publisher: 'Fixture authority', url: 'https://example.test/report.pdf', outcome: 'extracted', evidence: [{ page: 3, title: 'Synthetic plan', status: 'proposed', dateMention: '2025', locations: [], extent: [], references: [], scope: 'city-specific-index', table: false }] }] } });
         if (url.pathname === '/api/areas/catalog') return route.fulfill({ json: { layers: [] } });
         if (url.pathname === '/api/layers/query') {
           queryCount += 1;
           const { layerIds } = route.request().postDataJSON();
-          const layers = layerIds.map((layerId) => ({ layerId, features: [{ ...feature, layerId, title: layerId === 'transport' ? 'Synthetic station' : 'Synthetic clinic' }], coverage: { layerId, level: 'partial', message: 'Synthetic partial coverage', retryable: false } }));
+          const layers = layerIds.map((layerId) => ({ layerId, features: [{ ...feature, layerId, title: layerId === 'transport' ? 'Synthetic station' : layerId === 'roads' ? 'Synthetic road' : 'Synthetic clinic', geometry: layerId === 'transport' ? { type: 'LineString', coordinates: [[73.8,18.49],[73.87,18.53]] } : layerId === 'roads' ? { type: 'Polygon', coordinates: [[[73.8,18.47],[73.86,18.47],[73.86,18.50],[73.8,18.47]]] } : feature.geometry }], coverage: { layerId, level: 'partial', message: 'Synthetic partial coverage', retryable: false } }));
           return route.fulfill({ json: { area, mode: 'current', layers } });
         }
         return route.continue();
@@ -84,16 +85,58 @@ try {
       assert.equal(await row.evaluate((element) => document.activeElement === element), true);
       assert.equal(await page.getByText('Synthetic partial coverage').count(), 1);
       assert.equal(queryCount, requestsBeforeFilter);
+      const downloadPromise = page.waitForEvent('download');
+      await page.getByRole('button', { name: 'Download source summary' }).click();
+      const download = await downloadPromise;
+      const { readFile } = await import('node:fs/promises');
+      const exported = JSON.parse(await readFile(await download.path(), 'utf8'));
+      assert.equal(exported.layers[0].coverage.level, 'partial');
+      assert.equal(exported.layers[0].sources[0].name, 'Fixture source');
+      assert.ok(!JSON.stringify(exported).includes('Synthetic fixture'));
+      assert.equal(queryCount, requestsBeforeFilter);
       await page.getByRole('checkbox', { name: /Emergency services/ }).check();
       await page.getByText('2 of 2 returned layer features').waitFor();
       await page.getByRole('button', { name: /Synthetic clinic.*Healthcare/ }).click();
       assert.equal(await map.locator('path[stroke="#fb7185"]').getAttribute('stroke-width'), '4');
       assert.equal(await map.locator('path[stroke="#f43f5e"]').getAttribute('stroke-width'), '2');
+      await page.getByRole('button', { name: /Synthetic clinic.*Emergency services/ }).click();
+      await page.getByRole('button', { name: 'Measure distance' }).click();
+      const point = await map.locator('path[stroke="#fb7185"]').boundingBox();
+      await page.mouse.click(point.x + point.width / 2, point.y + point.height / 2);
+      await page.getByRole('status').filter({ hasText: '1 points' }).waitFor();
+      assert.equal(await page.getByRole('button', { name: /Synthetic clinic.*Emergency services/ }).getAttribute('aria-pressed'), 'true');
+      await page.getByRole('button', { name: 'Undo point' }).click();
+      await page.getByRole('status').filter({ hasText: '0 points' }).waitFor();
+      await page.keyboard.press('Escape');
+      assert.equal(await page.getByRole('button', { name: 'Measure distance' }).getAttribute('aria-pressed'), 'false');
       await page.getByRole('checkbox', { name: /Public transport/ }).check();
       await page.getByText('3 of 3 returned layer features').waitFor();
       await page.getByLabel('Filter returned layer features').fill('Public transport');
       await page.getByRole('button', { name: /Synthetic station.*Public transport/ }).waitFor();
+      await page.getByLabel('Filter returned layer features').clear();
+      await page.getByRole('checkbox', { name: /Road network/ }).check();
+      await page.getByText('4 of 4 returned layer features').waitFor();
+      await page.getByRole('button', { name: /Synthetic clinic.*Emergency services/ }).click();
+      await page.getByRole('button', { name: 'Measure distance' }).click();
+      for (const [stroke, count] of [['#38bdf8', 1], ['#fbbf24', 2]]) {
+        const shape = await map.locator(`path[stroke="${stroke}"]`).boundingBox();
+        await page.mouse.click(shape.x + shape.width / 2, shape.y + shape.height / 2);
+        await page.getByRole('status').filter({ hasText: `${count} points` }).waitFor();
+        assert.equal(await page.getByRole('button', { name: /Synthetic clinic.*Emergency services/ }).getAttribute('aria-pressed'), 'true');
+      }
+      await page.keyboard.press('Escape');
       assert.deepEqual(errors, []);
+      await page.getByRole('button', { name: 'future', exact: true }).click();
+      await page.getByRole('button', { name: 'Check BMRCL documents' }).click();
+      await page.getByText('Synthetic plan').waitFor();
+      await page.getByText(/Coverage: partial/).waitFor();
+      assert.equal(await page.getByRole('link', { name: 'Source PDF, page 3' }).getAttribute('href'), 'https://example.test/report.pdf#page=3');
+      await page.getByLabel('Search for an area').fill('Second area');
+      await page.getByRole('button', { name: 'Search', exact: true }).click();
+      await page.getByRole('button', { name: /Second area, India/ }).click();
+      await page.getByRole('button', { name: 'Confirm area' }).click();
+      assert.equal(await page.getByRole('button', { name: 'Download source summary' }).isDisabled(), true);
+      assert.equal(await page.getByText('Synthetic plan').count(), 0);
       await page.goto(origin + '/city-plans/pune');
       await page.getByText(/27 September 2025 Gazette rescinds/).waitFor();
       assert.equal(await page.getByRole('link', { name: /27 September 2025 Gazette/ }).getAttribute('href'), 'https://www.pmrda.gov.in/wp-content/uploads/2025/09/GazetteSearch.pdf#page=3');

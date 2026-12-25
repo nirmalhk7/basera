@@ -30,12 +30,14 @@ export async function GET(request: NextRequest) {
 
   try {
     const results = await provider.search(intent);
+    const locations = provider.searchLocations ? await provider.searchLocations(intent) : [];
     return NextResponse.json(
       {
         intent: { query: intent.query, kind: intent.kind },
         providerSupport,
         providers: [provider.metadata],
         results,
+        locations,
         source: {
           name: "OpenStreetMap Nominatim",
           url: "https://nominatim.openstreetmap.org/",

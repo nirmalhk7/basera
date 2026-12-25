@@ -28,8 +28,11 @@ export interface BoundaryCandidate extends AreaSelection {
 export interface BoundaryProvider {
   readonly metadata: BoundaryProviderMetadata;
   search(intent: ValidSearchIntent): Promise<readonly BoundaryCandidate[]>;
+  searchLocations?(intent: ValidSearchIntent): Promise<readonly SearchLocation[]>;
   resolve(id: string): Promise<BoundaryCandidate | null>;
 }
+
+export interface SearchLocation { readonly id: string; readonly displayName: string; readonly coordinates: readonly [number, number]; }
 
 export interface ValidSearchIntent {
   readonly valid: true;
