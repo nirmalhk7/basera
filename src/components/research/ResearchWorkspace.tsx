@@ -18,6 +18,7 @@ import type {
 } from '@/types/research';
 import { AreaSearch, type AreaSearchSource } from './AreaSearch';
 import { EvidencePanel } from './EvidencePanel';
+import { EvidenceList } from './EvidenceList';
 import { LayerCatalog, type LayerCoverageView } from './LayerCatalog';
 import { DevelopmentEvidenceControls } from './DevelopmentEvidenceControls';
 import { canMapFeature, developmentStages, evidenceForStage, type DevelopmentStage } from '@/domain/neighborhoodEvidence';
@@ -401,6 +402,7 @@ export function ResearchWorkspace() {
         <aside className="order-2 border-r border-white/10 bg-slate-900/35 lg:order-1 lg:max-h-[calc(100vh-105px)] lg:overflow-y-auto">
           <AreaSearch results={searchResults} source={searchSource} isSearching={isSearching} error={searchError} selectedArea={pendingArea} confirmedArea={confirmedArea} hasSearched={hasSearched} onSearch={searchAreas} onSelect={setPendingArea} onConfirm={confirmArea} onCancel={() => setPendingArea(null)} onEditBoundary={startBoundaryEdit} />
           <DevelopmentEvidenceControls stage={stage} onStage={chooseStage} onMap={stageEvidence?.onMap ?? []} offMap={stageEvidence?.offMap ?? []} onSelect={inspectStageRecord} confirmed={!!confirmedArea} />
+          <EvidenceList key={`${confirmedAreaId}:${mode}:${stage ?? 'all'}`} features={loadingLayerIds.length || layerError ? [] : stageEvidence ? [...stageEvidence.onMap, ...stageEvidence.offMap] : activeFeatures} selectedFeature={selectedFeature} onSelect={inspectStageRecord} />
           <LayerCatalog
             mode={mode}
             disabled={!confirmedArea}
