@@ -24,12 +24,12 @@ export default function CityPlansPage() {
               <dd className="mt-1 text-slate-300">Issuer shown on this source: {puneSources.planningStatus.issuer} (guidance page). Confirm later amendments and parcel coverage with the authority.</dd>
             </div>
             <div>
-              <dt className="font-semibold">2021 PMRDA Development Plan · Draft, as described by PMRDA</dt>
-              <dd className="mt-1 text-slate-300">Issuer: {puneSources.planning.issuer}. Do not assume a draft is sanctioned or that a proposed road, amenity, or use will be approved or built.</dd>
+              <dt className="font-semibold">2021 PMRDA Development Plan · conflicting official source descriptions</dt>
+              <dd className="mt-1 text-slate-300">The 27 September 2025 Gazette rescinds the notice publishing the 2021 draft and withdraws associated public notices and procedures. PMRDA’s Development Permission page nevertheless says the department implements the 2021 draft. These sources do not establish which plan or rules apply to a particular parcel. Ask the responsible planning authority to confirm the current position, applicable documents and amendments; Basera makes no legal determination.</dd>
             </div>
           </dl>
           <div className="mt-4 flex flex-wrap gap-4 text-sm text-cyan-300 underline underline-offset-4">
-            {[puneSources.planning, puneSources.planningStatus].map((source) => <a key={source.href} href={source.href} target="_blank" rel="noopener noreferrer">{source.name} (new tab)</a>)}
+            {[puneSources.planning, puneSources.gazette, puneSources.planningStatus].map((source) => <a key={source.href} href={source.href} target="_blank" rel="noopener noreferrer">{source.name} (new tab)</a>)}
           </div>
           <p className="mt-3 text-sm text-slate-400">Source links reviewed <time dateTime={sourceReviewDate}>{sourceReviewDate}</time>. No live portal lookup, parcel overlay, exact effective version, or property-status verification is provided by Basera.</p>
         </section>

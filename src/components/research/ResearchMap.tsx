@@ -90,6 +90,7 @@ export function ResearchMap({
       zoomControl: false
     });
     L.control.zoom({ position: 'bottomright' }).addTo(map);
+    L.control.scale({ position: 'bottomright', imperial: false }).addTo(map);
     const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       maxZoom: 19,
@@ -201,9 +202,21 @@ export function ResearchMap({
     });
   }, [features, onSelectFeature, selectedFeatureId]);
 
+  function recenter() {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!area) {
+      map.fitBounds(INDIA_BOUNDS, { padding: [28, 28] });
+      return;
+    }
+    const [west, south, east, north] = area.bbox;
+    map.fitBounds([[south, west], [north, east]], { padding: [36, 36], maxZoom: 12 });
+  }
+
   return (
     <section aria-label="Research map" className="relative h-[480px] overflow-hidden bg-slate-950 lg:h-full lg:min-h-0">
       <div ref={containerRef} className="absolute inset-0 z-0" />
+      <button type="button" onClick={recenter} className="absolute right-3 top-3 rounded-md border border-white/20 bg-slate-950/90 px-3 py-2 text-xs font-semibold text-white shadow-lg hover:bg-slate-800">{area ? 'Recenter area' : 'Recenter India'}</button>
       {!area ? (
         <div className="pointer-events-none absolute inset-x-0 top-0 m-5 max-w-sm rounded-xl border border-white/10 bg-slate-950/85 p-4 shadow-2xl backdrop-blur">
           <p className="text-sm font-semibold text-slate-100">Select and confirm an area</p>

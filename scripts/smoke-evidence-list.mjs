@@ -33,6 +33,22 @@ try {
       await page.getByRole('button', { name: 'Search', exact: true }).click();
       await page.getByRole('button', { name: /Test area, India/ }).click();
       await page.getByRole('button', { name: 'Confirm area' }).click();
+      const map = page.getByRole('region', { name: 'Research map' });
+      assert.ok(await map.locator('.leaflet-control-scale-line').count());
+      const boundary = map.locator('path[stroke="#67e8f9"]');
+      await boundary.waitFor();
+      await page.waitForTimeout(500);
+      const before = await boundary.boundingBox();
+      const box = await map.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2 + 80, box.y + box.height / 2 + 40, { steps: 5 });
+      await page.mouse.up();
+      await page.getByRole('button', { name: 'Recenter area' }).click();
+      await page.waitForTimeout(300);
+      const after = await boundary.boundingBox();
+      const afterBox = await map.boundingBox();
+      assert.ok(Math.abs((before.x - box.x) - (after.x - afterBox.x)) < 3 && Math.abs((before.y - box.y) - (after.y - afterBox.y)) < 3, JSON.stringify({ viewport, before, after }));
       await page.getByRole('checkbox', { name: /Healthcare/ }).check();
       await page.getByText('1 of 1 returned records').waitFor();
       await page.getByLabel('Filter returned records').fill('missing');
@@ -42,6 +58,9 @@ try {
       await page.getByRole('heading', { name: 'Synthetic clinic' }).waitFor();
       assert.equal(await page.getByText('Synthetic partial coverage').count(), 1);
       assert.deepEqual(errors, []);
+      await page.goto(origin + '/city-plans/pune');
+      await page.getByText(/27 September 2025 Gazette rescinds/).waitFor();
+      assert.equal(await page.getByRole('link', { name: /27 September 2025 Gazette/ }).getAttribute('href'), 'https://www.pmrda.gov.in/wp-content/uploads/2025/09/GazetteSearch.pdf#page=3');
       await page.close();
     }
     console.log('Synthetic evidence list: desktop and mobile passed');
