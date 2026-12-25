@@ -5,6 +5,7 @@ export type PlanningSummary = {
   compiledAt?: string;
   batch?: number;
   hasMore?: boolean;
+  lastAttempt?: { batch: number; status: 'checking' | 'failed' };
   citations: readonly { url: string; publisher: string; page: number; status: string; dateMention?: string; publishedOn?: string }[];
 };
 

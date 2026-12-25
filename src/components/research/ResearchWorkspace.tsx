@@ -130,6 +130,7 @@ export function ResearchWorkspace() {
   const [catalogByMode, setCatalogByMode] = useState<ModeData<Record<string, AreaCatalogEntry>>>(initialCatalog);
   const [queryRevision, setQueryRevision] = useState(0);
   const [freshnessNow, setFreshnessNow] = useState(() => Date.now());
+  const [queryFailure, setQueryFailure] = useState<string | null>(null);
   const [layerError, setLayerError] = useState<string | null>(null);
   const [planSummary, setPlanSummary] = useState<PlanningSummary>({ status: 'unchecked', citations: [] });
   const [refinement, setRefinement] = useState<AreaSelection | null>(null);
@@ -215,11 +216,12 @@ export function ResearchWorkspace() {
     if (!pendingArea) return;
     setPendingArea(null);
     setLocalNotice(null);
-    setPlanSummary({ status: 'unchecked', citations: [] });
     setRefinement(null);
     setLocateRequest(null);
     resetBoundaryEdit();
     if (confirmedArea && hasSameBoundary(confirmedArea, pendingArea)) return;
+    setPlanSummary({ status: 'unchecked', citations: [] });
+    setQueryFailure(null);
 
     layerAbortRef.current?.abort();
     catalogAbortRef.current?.abort();
@@ -280,7 +282,7 @@ export function ResearchWorkspace() {
       if (!validation.valid) { setBoundaryError(`Boundary geometry is not acceptable: ${validation.reason}.`); return; }
       layerAbortRef.current?.abort();
       catalogAbortRef.current?.abort();
-      setRefinement(null); setLocateRequest(null); setPlanSummary({ status: 'unchecked', citations: [] });
+      setRefinement(null); setLocateRequest(null); setPlanSummary({ status: 'unchecked', citations: [] }); setQueryFailure(null);
       setConfirmedArea({ id: 'local:session', name: 'Temporary drawn area', displayName: 'Temporary drawn area', countryCode: 'in', source: { name: 'User-drawn boundary', url: 'https://github.com/nirmalhk7/basera' }, boundary: { sourceType: 'user', confidence: 'low', editable: true }, geometry, bbox: validation.bbox });
       setSelectedLayerIds({ current: [], future: [] });
       setFeaturesByMode(initialFeatures); setCoverageByMode(initialCoverage); setCatalogByMode(initialCatalog);
@@ -308,7 +310,7 @@ export function ResearchWorkspace() {
       }
       if (controller.signal.aborted) return;
       const nextArea = (payload as { area: AreaSelection }).area;
-      setRefinement(null); setLocateRequest(null); setPlanSummary({ status: 'unchecked', citations: [] });
+      setRefinement(null); setLocateRequest(null); setPlanSummary({ status: 'unchecked', citations: [] }); setQueryFailure(null);
       layerAbortRef.current?.abort();
       setConfirmedArea(nextArea);
       setSelectedLayerIds({ current: [], future: [] });
@@ -361,6 +363,7 @@ export function ResearchWorkspace() {
 
   const toggleLayer = useCallback((layerId: LayerId) => {
     if (!confirmedArea || confirmedArea.id === 'local:session') return;
+    if (queryFailure) layerCacheRef.current.clear();
     const active = selectedLayerIds[mode];
     const next = active.includes(layerId) ? active.filter((id) => id !== layerId) : [...active, layerId];
     setSelectedFeature(null);
@@ -368,9 +371,10 @@ export function ResearchWorkspace() {
     if (next.length === 0) {
       setFeaturesByMode((existing) => ({ ...existing, [mode]: [] }));
       setLayerError(null);
+      setQueryFailure(null);
     }
     setSelectedLayerIds((previous) => ({ ...previous, [mode]: next }));
-  }, [confirmedArea, mode, selectedLayerIds]);
+  }, [confirmedArea, mode, queryFailure, selectedLayerIds]);
 
   useEffect(() => {
     const layerIds = selectedLayerIds[mode];
@@ -407,6 +411,18 @@ export function ResearchWorkspace() {
         const payload = await response.json() as LayerQueryResponse;
         if (controller.signal.aborted) return;
         setLayerError(null);
+        setQueryFailure(null);
+        if (confirmedArea && !hasSameBoundary(confirmedArea, payload.area)) {
+          setPlanSummary({ status: 'unchecked', citations: [] });
+          setRefinement(null);
+          setLocateRequest(null);
+          setSelectedFeature(null);
+          layerCacheRef.current.clear();
+          setFeaturesByMode(initialFeatures);
+          setCoverageByMode(initialCoverage);
+          setCatalogByMode(initialCatalog);
+          setAreaConfirmation((value) => value + 1);
+        }
         setConfirmedArea((previous) => previous && hasSameBoundary(previous, payload.area) ? previous : payload.area);
         const features = payload.layers.flatMap((layer) => layer.features);
         const coverage = coverageViews(payload.layers);
@@ -420,14 +436,18 @@ export function ResearchWorkspace() {
         setFeaturesByMode((previous) => ({ ...previous, [mode]: features }));
         setCoverageByMode((previous) => ({ ...previous, [mode]: coverage }));
       } catch (error) {
-        if (!controller.signal.aborted) setLayerError(error instanceof Error ? error.message : 'Layer research request failed.');
+        if (!controller.signal.aborted) {
+          const message = error instanceof Error ? error.message : 'Layer research request failed.';
+          setLayerError(message);
+          setQueryFailure(message);
+        }
       } finally {
         if (!controller.signal.aborted) setLoadingLayerIds([]);
       }
     })();
 
     return () => controller.abort();
-  }, [areaConfirmation, confirmedAreaId, mode, selectedLayerIds, queryRevision]);
+  }, [areaConfirmation, confirmedArea, confirmedAreaId, mode, selectedLayerIds, queryRevision]);
 
   useEffect(() => {
     if (confirmedArea?.id !== 'local:session') return;
@@ -464,7 +484,7 @@ export function ResearchWorkspace() {
   const canExport = activeLayers.length > 0 || hasPlanningSummary;
 
   function downloadSummary() {
-    if (!confirmedArea || refinement || confirmedArea.id === 'local:session' || !canExport || loadingLayerIds.length || layerError) return;
+    if (!confirmedArea || refinement || confirmedArea.id === 'local:session' || !canExport || loadingLayerIds.length || layerError || queryFailure) return;
     const planning = mode === 'future' && resolvePlanArea(confirmedArea.name) === 'bengaluru' ? planSummary : undefined;
     const data = evidenceExport(confirmedArea, mode, activeLayers, coverageByMode[mode], activeFeatures, planning);
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
@@ -480,6 +500,7 @@ export function ResearchWorkspace() {
     setRefinement(null);
     setLocateRequest(null);
     setPlanSummary({ status: 'unchecked', citations: [] });
+    setQueryFailure(null);
     setMode(candidate);
     setSelectedFeature(null);
     setLayerError(null);
@@ -519,12 +540,12 @@ export function ResearchWorkspace() {
       <div className="grid min-h-[calc(100vh-105px)] grid-cols-1 lg:h-[calc(100vh-105px)] lg:min-h-0 lg:grid-cols-[300px_minmax(0,1fr)_280px] xl:grid-cols-[340px_minmax(0,1fr)_300px]">
         <aside className="order-2 border-r border-white/10 bg-slate-900/35 lg:order-1 lg:max-h-[calc(100vh-105px)] lg:overflow-y-auto">
           <AreaSearch locations={locations} onSelectLocation={(location) => { setMapLocation(location); setPendingArea(null); }} onDrawLocal={isEditingBoundary ? undefined : () => { if (mapLocation) setMapLocation({ ...mapLocation }); startBoundaryEdit(); setIsFreeDraw(true); }} results={searchResults} source={searchSource} isSearching={isSearching} error={searchError} selectedArea={pendingArea} confirmedArea={confirmedArea} hasSearched={hasSearched} onSearch={searchAreas} onSelect={setPendingArea} onConfirm={confirmArea} onCancel={() => setPendingArea(null)} onEditBoundary={startBoundaryEdit} />
-          {mode === 'future' && confirmedArea && confirmedArea.id !== 'local:session' && resolvePlanArea(confirmedArea.name) === 'bengaluru' && <BengaluruDocuments key={confirmedArea.id} onSummary={setPlanSummary} />}
+          {mode === 'future' && confirmedArea && confirmedArea.id !== 'local:session' && resolvePlanArea(confirmedArea.name) === 'bengaluru' && <BengaluruDocuments key={`${confirmedArea.id}:${areaConfirmation}`} onSummary={setPlanSummary} />}
           <DevelopmentEvidenceControls stage={stage} onStage={chooseStage} onMap={stageEvidence?.onMap ?? []} offMap={stageEvidence?.offMap ?? []} onSelect={inspectStageRecord} confirmed={!!confirmedArea} />
-          {confirmedArea && confirmedArea.id !== 'local:session' && <div className="px-5 py-3"><button type="button" onClick={downloadSummary} disabled={isEditingBoundary || !!refinement || !canExport || !!loadingLayerIds.length || !!layerError} className="rounded-md border border-cyan-300/30 px-3 py-2 text-xs font-semibold text-cyan-100 disabled:opacity-40">Download source summary</button><p className="mt-1 text-xs text-slate-400">JSON contains source links and coverage, not feature text or geometry. Created in this tab.</p></div>}
-          {confirmedArea && confirmedArea.id !== 'local:session' && activeLayers.some((id) => (coverageByMode[mode][id]?.sourcesSucceeded?.length ?? 0) > 0) && !isEditingBoundary && !loadingLayerIds.length && !layerError && <div className="px-5 pb-3">{refinement ? <><p className="text-xs leading-5 text-amber-200">Filtered already-returned parent records only. Parent coverage and caps still apply; no new query. Records without geometry are excluded. Expires in 15 minutes.</p><button type="button" className="mt-2 text-xs text-cyan-200 underline" onClick={() => { setRefinement(null); setSelectedFeature(null); setLocateRequest(null); }}>Return to parent area</button></> : <button type="button" onClick={() => { startBoundaryEdit(); setIsRefining(true); }} className="rounded border border-amber-300/40 px-3 py-2 text-xs text-amber-100">Refine returned evidence</button>}</div>}
-          {activeLayers.length > 0 && !isEditingBoundary && <div className="px-5 pb-3"><p role="status" className="text-xs text-slate-300">Observation freshness: {activeLayers.map((id) => observationFreshness(coverageByMode[mode][id], parentFeatures.filter((feature) => feature.layerId === id), freshnessNow)).includes('stale') ? 'stale' : activeLayers.some((id) => observationFreshness(coverageByMode[mode][id], parentFeatures.filter((feature) => feature.layerId === id), freshnessNow) === 'unknown') ? 'unknown' : 'within 30 seconds'}. Source timestamps remain in the summary.</p><button type="button" disabled={!!refinement || !!loadingLayerIds.length} onClick={() => { layerCacheRef.current.clear(); setSelectedFeature(null); setLoadingLayerIds(activeLayers); setQueryRevision((value) => value + 1); }} className="mt-1 text-xs text-cyan-200 underline disabled:opacity-40">Refresh selected layers</button></div>}
-          <EvidenceList coverage={coverageByMode[mode]} layerIds={activeLayers} key={`${confirmedAreaId}:${mode}:${stage ?? 'all'}`} features={loadingLayerIds.length || layerError ? [] : stageEvidence ? [...stageEvidence.onMap, ...stageEvidence.offMap] : activeFeatures} selectedFeature={selectedFeature} onSelect={inspectStageRecord} />
+          {confirmedArea && confirmedArea.id !== 'local:session' && <div className="px-5 py-3"><button type="button" onClick={downloadSummary} disabled={isEditingBoundary || !!refinement || !canExport || !!loadingLayerIds.length || !!layerError || !!queryFailure} className="rounded-md border border-cyan-300/30 px-3 py-2 text-xs font-semibold text-cyan-100 disabled:opacity-40">Download source summary</button><p className="mt-1 text-xs text-slate-400">JSON contains source links and coverage, not feature text or geometry. Created in this tab.</p></div>}
+          {confirmedArea && confirmedArea.id !== 'local:session' && activeLayers.some((id) => (coverageByMode[mode][id]?.sourcesSucceeded?.length ?? 0) > 0) && !isEditingBoundary && !loadingLayerIds.length && !layerError && !queryFailure && <div className="px-5 pb-3">{refinement ? <><p className="text-xs leading-5 text-amber-200">Filtered already-returned parent records only. Parent coverage and caps still apply; no new query. Records without geometry are excluded. Expires in 15 minutes.</p><button type="button" className="mt-2 text-xs text-cyan-200 underline" onClick={() => { setRefinement(null); setSelectedFeature(null); setLocateRequest(null); }}>Return to parent area</button></> : <button type="button" onClick={() => { startBoundaryEdit(); setIsRefining(true); }} className="rounded border border-amber-300/40 px-3 py-2 text-xs text-amber-100">Refine returned evidence</button>}</div>}
+          {activeLayers.length > 0 && !isEditingBoundary && <div className="px-5 pb-3"><p role="status" className="text-xs text-slate-300">{queryFailure ? 'Latest layer request failed; any displayed markers and coverage are from a previous response. ' : ''}Observation freshness: {activeLayers.map((id) => observationFreshness(coverageByMode[mode][id], parentFeatures.filter((feature) => feature.layerId === id), freshnessNow)).includes('stale') ? 'stale' : activeLayers.some((id) => observationFreshness(coverageByMode[mode][id], parentFeatures.filter((feature) => feature.layerId === id), freshnessNow) === 'unknown') ? 'unknown' : 'within 30 seconds'}. Source timestamps remain in the summary.</p><button type="button" disabled={!!refinement || !!loadingLayerIds.length} onClick={() => { layerCacheRef.current.clear(); setSelectedFeature(null); setLoadingLayerIds(activeLayers); setQueryRevision((value) => value + 1); }} className="mt-1 text-xs text-cyan-200 underline disabled:opacity-40">Refresh selected layers</button></div>}
+          <EvidenceList coverage={coverageByMode[mode]} layerIds={activeLayers} key={`${confirmedAreaId}:${mode}:${stage ?? 'all'}`} features={loadingLayerIds.length ? [] : stageEvidence ? [...stageEvidence.onMap, ...stageEvidence.offMap] : activeFeatures} selectedFeature={selectedFeature} onSelect={inspectStageRecord} />
           <LayerCatalog
             mode={mode}
             disabled={isEditingBoundary || !!refinement || !confirmedArea || confirmedArea.id === 'local:session'}
@@ -538,7 +559,7 @@ export function ResearchWorkspace() {
           {boundaryError ? <p role="alert" className="px-5 pb-3 text-sm text-rose-300">{boundaryError}</p> : null}
           {layerError ? <p role="alert" className="px-5 pb-5 text-sm text-rose-300">{layerError}</p> : null}
         </aside>
-        <div className="order-1 lg:order-2"><ResearchMap location={mapLocation} area={refinement ?? confirmedArea} locateRequest={locateRequest} features={stageEvidence?.onMap ?? activeFeatures.filter(canMapFeature)} selectedFeatureId={selectedFeature?.id ?? null} selectedFeatureLayerId={selectedFeature?.layerId ?? null} onSelectFeature={setSelectedFeature} isEditingBoundary={isEditingBoundary} isRefining={isRefining} isFreeDraw={isFreeDraw} draftBoundary={draftBoundary} showDraftPreview={showDraftPreview} isSavingBoundary={isSavingBoundary} onBoundaryPoint={addBoundaryPoint} onUndoBoundaryPoint={undoBoundaryPoint} onShowDraftPreviewChange={setShowDraftPreview} onFinishBoundary={finishBoundaryEdit} onCancelBoundary={resetBoundaryEdit} /></div>
+        <div className="order-1 lg:order-2"><ResearchMap queryFailure={queryFailure} location={mapLocation} area={refinement ?? confirmedArea} locateRequest={locateRequest} features={stageEvidence?.onMap ?? activeFeatures.filter(canMapFeature)} selectedFeatureId={selectedFeature?.id ?? null} selectedFeatureLayerId={selectedFeature?.layerId ?? null} onSelectFeature={setSelectedFeature} isEditingBoundary={isEditingBoundary} isRefining={isRefining} isFreeDraw={isFreeDraw} draftBoundary={draftBoundary} showDraftPreview={showDraftPreview} isSavingBoundary={isSavingBoundary} onBoundaryPoint={addBoundaryPoint} onUndoBoundaryPoint={undoBoundaryPoint} onShowDraftPreviewChange={setShowDraftPreview} onFinishBoundary={finishBoundaryEdit} onCancelBoundary={resetBoundaryEdit} /></div>
         <div id="selected-map-evidence" className="order-3"><EvidencePanel feature={selectedFeature} areaLabel={(refinement ?? confirmedArea)?.displayName} onLocate={selectedFeature && canMapFeature(selectedFeature) && !isEditingBoundary && (stageEvidence?.onMap ?? activeFeatures.filter(canMapFeature)).some((feature) => feature.id === selectedFeature.id && feature.layerId === selectedFeature.layerId) ? () => setLocateRequest((previous) => ({ feature: selectedFeature, sequence: (previous?.sequence ?? 0) + 1 })) : undefined} onReturn={selectedFeature ? () => (document.getElementById(evidenceRowId(selectedFeature)) ?? document.getElementById('evidence-filter'))?.focus() : undefined} /></div>
       </div>
     </main>

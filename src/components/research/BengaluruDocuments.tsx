@@ -11,7 +11,7 @@ type OffMapDocumentRecord = { documentTitle: string; publisher: string; url: str
 export function BengaluruDocuments({ onSummary }: { onSummary?: (summary: PlanningSummary) => void }) {
   const [result, setResult] = useState<PlanCompilation | null>(null);
   const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failedBatch, setFailedBatch] = useState<number | null>(null);
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
 
@@ -19,14 +19,16 @@ export function BengaluruDocuments({ onSummary }: { onSummary?: (summary: Planni
     if (loading) return;
     const request = new AbortController();
     controller.current = request;
-    setLoading(true); setFailed(false); onSummary?.({ status: 'checking', citations: [] });
+    setLoading(true); setFailedBatch(null);
+    onSummary?.({ ...(result ? planningSummary(result) : { status: 'checking', citations: [] }), lastAttempt: { batch, status: 'checking' } });
     try {
       const response = await fetch(`/api/plans/documents?area=Bengaluru&batch=${batch}`, { signal: request.signal });
       if (!response.ok) throw new Error('Compilation failed');
       const data = await response.json() as PlanCompilation;
+      if (data.coverage === 'failed') throw new Error('Compilation failed');
       if (!request.signal.aborted) { setResult(data); onSummary?.(planningSummary(data)); }
     } catch {
-      if (!request.signal.aborted) { setResult(null); setFailed(true); onSummary?.({ status: 'failed', citations: [] }); }
+      if (!request.signal.aborted) { setFailedBatch(batch); onSummary?.({ ...(result ? planningSummary(result) : { status: 'failed', citations: [] }), lastAttempt: { batch, status: 'failed' } }); }
     } finally {
       if (!request.signal.aborted) setLoading(false);
     }
@@ -37,7 +39,7 @@ export function BengaluruDocuments({ onSummary }: { onSummary?: (summary: Planni
     <h2 id="bmrcl-documents" className="text-sm font-semibold text-white">Bengaluru planning documents</h2>
     <p className="mt-1 text-xs leading-5 text-slate-400">BMRCL Phase 3 documents are city-level context. Locations and parcel fit are unverified; all records stay off the map.</p>
     <button type="button" disabled={loading} onClick={() => void compile(1)} className="mt-3 rounded border border-cyan-300/30 px-3 py-2 text-xs font-semibold text-cyan-100 disabled:opacity-40">{loading ? 'Checking documents…' : 'Check BMRCL documents'}</button>
-    {failed && <p role="alert" className="mt-2 text-xs text-rose-200">Document check failed. No result is implied.</p>}
+    {failedBatch !== null && <div role="alert" className="mt-2 text-xs text-rose-200"><p>Batch {failedBatch} failed. {result ? `Showing the last successful batch ${result.batch ?? 1}; its citations remain available.` : 'No successful result is available.'}</p><button type="button" disabled={loading} onClick={() => void compile(failedBatch)} className="mt-1 underline disabled:opacity-40">Retry batch {failedBatch}</button></div>}
     {result && <div className="mt-3 text-xs text-slate-300">
       <p role="status" className="font-semibold text-amber-200">Coverage: {result.coverage} · checked {result.compiledAt}</p>
       <p className="mt-1">{result.note}</p>

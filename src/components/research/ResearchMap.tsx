@@ -10,6 +10,7 @@ import { formatDistance, measureArea, measureDistance, validMeasurementArea } fr
 interface ResearchMapProps {
   area: AreaSelection | null;
   location?: { coordinates: GeoPosition } | null;
+  queryFailure?: string | null;
   locateRequest?: { feature: ResearchFeature; sequence: number } | null;
   features: readonly ResearchFeature[];
   selectedFeatureId: string | null;
@@ -66,6 +67,7 @@ function featureStyle(feature: ResearchFeature, selected: boolean): L.PathOption
 export function ResearchMap({
   area,
   location,
+  queryFailure,
   locateRequest,
   features,
   selectedFeatureId,
@@ -307,6 +309,7 @@ export function ResearchMap({
           <p className="mt-1 text-xs text-slate-200">{area.boundary?.sourceType === 'official' ? 'Official' : area.boundary?.sourceType === 'user' ? 'User-drawn' : 'Community'} boundary · {area.boundary?.confidence ?? 'medium'} confidence</p>
         </div>
       ) : null}
+      {queryFailure && <p role="status" className="pointer-events-none absolute bottom-24 left-3 right-3 mx-auto w-fit max-w-lg rounded-lg border border-rose-300/40 bg-slate-950/95 px-3 py-2 text-xs text-rose-100">Latest layer request failed. Any markers shown are from a previous response; retry the selected layers.</p>}
       {tilesFailed && (
         <p role="status" className="pointer-events-none absolute inset-x-3 bottom-28 ml-auto w-fit max-w-[calc(100%-1.5rem)] rounded-lg border border-slate-600 bg-slate-950/95 px-3 py-2 text-sm text-slate-200">
           Some basemap tiles are unavailable. You can still use the research tools.

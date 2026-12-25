@@ -273,6 +273,21 @@ describe('ResearchWorkspace orchestration', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
+  it('adopts a changed boundary returned by the layer response', async () => {
+    const changed: AreaSelection = { ...area, bbox: [73.72, 18.42, 73.88, 18.58], geometry: { type: 'Polygon', coordinates: [[[73.72, 18.42], [73.88, 18.42], [73.88, 18.58], [73.72, 18.42]]] } };
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input.startsWith('/api/areas/search')) return jsonResponse({ results: [area] });
+      if (input.startsWith('/api/areas/catalog')) return jsonResponse({ layers: [] });
+      if (input === '/api/layers/query') return jsonResponse(layerResponse('healthcare', [feature], 'available', changed));
+      throw new Error(`Unexpected request: ${input}`);
+    });
+    render(<ResearchWorkspace />);
+    await searchAndConfirm();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Healthcare/i }));
+    await waitFor(() => expect(screen.getByLabelText('Mapped boundary')).toHaveTextContent('73.72,18.42,73.88,18.58'));
+    expect(screen.getByRole('button', { name: 'Select returned evidence (1)' })).toBeInTheDocument();
+  });
+
   it('preserves evidence and coverage when the active mode is selected again', async () => {
     fetchMock
       .mockResolvedValueOnce(jsonResponse({ results: [area] }))

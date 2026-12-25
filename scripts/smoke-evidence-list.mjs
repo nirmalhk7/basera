@@ -29,13 +29,14 @@ try {
       const errors = [];
       let queryCount = 0;
       let planCount = 0;
+      let planFailureMode = null;
       let failNext = false;
       page.on('pageerror', (error) => errors.push(error.message));
       await page.route('**/*', async (route) => {
         const url = new URL(route.request().url());
         if (url.origin !== origin) return route.abort();
-        if (url.pathname === '/api/areas/search') return route.fulfill({ json: { results: [url.searchParams.get('q') === 'Second area' ? { ...area, id: 'osm:relation/2', name: 'Second area', displayName: 'Second area, India' } : area], source: null } });
-        if (url.pathname === '/api/plans/documents') { planCount++; const batch = Number(url.searchParams.get('batch')); return route.fulfill({ json: { area: 'Bengaluru', coverage: 'partial', compiledAt: '2026-01-01', indexChecked: true, batch, hasMore: batch === 1, note: 'Synthetic partial compilation', documents: [{ title: 'Synthetic report', publisher: 'Fixture authority', url: 'https://example.test/report.pdf', outcome: 'extracted', evidence: [{ page: 3, title: 'Synthetic plan', status: 'proposed', dateMention: '2025', locations: [], extent: [], references: [], scope: 'city-specific-index', table: false }] }] } }); }
+        if (url.pathname === '/api/areas/search') { const q = url.searchParams.get('q'); const changed = { ...area, geometry: { type: 'Polygon', coordinates: [[[73.72,18.42],[73.88,18.42],[73.88,18.58],[73.72,18.42]]] }, bbox: [73.72,18.42,73.88,18.58], displayName: 'Changed boundary, India' }; return route.fulfill({ json: { results: [q === 'Changed boundary' ? changed : q === 'Second area' ? { ...area, id: 'osm:relation/2', name: 'Second area', displayName: 'Second area, India' } : area], source: null } }); }
+        if (url.pathname === '/api/plans/documents') { planCount++; const batch = Number(url.searchParams.get('batch')); if (batch === 2 && planFailureMode === 'http') return route.fulfill({ status: 503, json: { error: 'Synthetic failure' } }); if (batch === 2 && planFailureMode === 'structured') return route.fulfill({ json: { area: 'Bengaluru', coverage: 'failed', compiledAt: '2026-01-01', indexChecked: false, batch, documents: [], note: 'Synthetic failure' } }); return route.fulfill({ json: { area: 'Bengaluru', coverage: 'partial', compiledAt: '2026-01-01', indexChecked: true, batch, hasMore: batch === 1, note: 'Synthetic partial compilation', documents: [{ title: 'Synthetic report', publisher: 'Fixture authority', url: 'https://example.test/report.pdf', outcome: 'extracted', evidence: [{ page: 3, title: 'Synthetic plan', status: 'proposed', dateMention: '2025', locations: [], extent: [], references: [], scope: 'city-specific-index', table: false }] }] } }); }
         if (url.pathname === '/api/areas/catalog') return route.fulfill({ json: { layers: [] } });
         if (url.pathname === '/api/layers/query') {
           queryCount += 1;
@@ -186,10 +187,14 @@ try {
       failNext = true;
       await page.getByRole('button', { name: 'Refresh selected layers' }).click();
       await page.getByText('Synthetic refresh failure').waitFor();
+      await map.getByText(/Latest layer request failed.*markers shown are from a previous response/).waitFor();
+      await page.getByText(/Latest layer request failed; any displayed markers and coverage are from a previous response.*within 30 seconds/).waitFor();
+      assert.ok(await map.locator('path[stroke="#fb7185"]').count());
       assert.equal(await page.getByRole('button', { name: 'Download source summary' }).isDisabled(), true);
       await page.getByRole('button', { name: 'Refresh selected layers' }).click();
       await page.getByText('4 of 4 returned layer features').waitFor();
       await page.getByText(/Observation freshness: within 30 seconds/).waitFor();
+      assert.equal(await map.getByText(/Latest layer request failed/).count(), 0);
       assert.deepEqual(errors, []);
       await page.getByRole('button', { name: 'future', exact: true }).click();
       const offMapBefore = await boundary.boundingBox();
@@ -200,16 +205,47 @@ try {
       assert.equal(await page.getByRole('button', { name: 'Locate on map' }).count(), 0);
       await page.getByText(/Coverage: partial/).waitFor();
       assert.equal(await page.getByRole('link', { name: 'Source PDF, page 3' }).getAttribute('href'), 'https://example.test/report.pdf#page=3');
+      planFailureMode = 'structured';
       await page.getByRole('button', { name: 'Next batch' }).click();
-      await page.getByText('Batch 2', { exact: true }).waitFor();
-      const beforePlanExport = planCount;
-      const planDownload = page.waitForEvent('download');
+      await page.getByRole('alert').filter({ hasText: 'Batch 2 failed. Showing the last successful batch 1' }).waitFor();
+      assert.equal(await page.getByRole('link', { name: 'Source PDF, page 3' }).count(), 1);
+      let planDownload = page.waitForEvent('download');
       await page.getByRole('button', { name: 'Download source summary' }).click();
-      const planJson = JSON.parse(await readFile(await (await planDownload).path(), 'utf8'));
+      let planJson = JSON.parse(await readFile(await (await planDownload).path(), 'utf8'));
       assert.equal(planJson.planning.status, 'partial');
+      assert.deepEqual(planJson.planning.lastAttempt, { batch: 2, status: 'failed' });
       assert.equal(planJson.planning.citations[0].page, 3);
+      planFailureMode = 'http';
+      const failedHttpResponse = page.waitForResponse((response) => response.url().includes('/api/plans/documents') && response.status() === 503);
+      await page.getByRole('button', { name: 'Retry batch 2' }).click();
+      await failedHttpResponse;
+      await page.getByRole('alert').filter({ hasText: 'Batch 2 failed. Showing the last successful batch 1' }).waitFor();
+      planDownload = page.waitForEvent('download');
+      await page.getByRole('button', { name: 'Download source summary' }).click();
+      planJson = JSON.parse(await readFile(await (await planDownload).path(), 'utf8'));
+      assert.deepEqual(planJson.planning.lastAttempt, { batch: 2, status: 'failed' });
       assert.equal(planJson.planning.citations[0].status, 'proposed');
+      planFailureMode = null;
+      await page.getByRole('button', { name: 'Retry batch 2' }).click();
+      await page.getByText('Batch 2', { exact: true }).waitFor();
+      await page.getByLabel('Search for an area').fill('Test area');
+      await page.getByRole('button', { name: 'Search', exact: true }).click();
+      await page.getByRole('button', { name: /Test area, India/ }).click();
+      await page.getByRole('button', { name: 'Confirm area' }).click();
+      assert.equal(await page.getByText('Synthetic plan').count(), 1);
+      const beforePlanExport = planCount;
+      planDownload = page.waitForEvent('download');
+      await page.getByRole('button', { name: 'Download source summary' }).click();
+      planJson = JSON.parse(await readFile(await (await planDownload).path(), 'utf8'));
+      assert.equal(planJson.planning.batch, 2);
+      assert.equal(planJson.planning.citations[0].page, 3);
       assert.equal(planCount, beforePlanExport);
+      await page.getByLabel('Search for an area').fill('Changed boundary');
+      await page.getByRole('button', { name: 'Search', exact: true }).click();
+      await page.getByRole('button', { name: /Changed boundary, India/ }).click();
+      await page.getByRole('button', { name: 'Confirm area' }).click();
+      assert.equal(await page.getByText('Synthetic plan').count(), 0);
+      assert.equal(await page.getByRole('button', { name: 'Download source summary' }).isDisabled(), true);
       await page.getByLabel('Search for an area').fill('Second area');
       await page.getByRole('button', { name: 'Search', exact: true }).click();
       await page.getByRole('button', { name: /Second area, India/ }).click();
