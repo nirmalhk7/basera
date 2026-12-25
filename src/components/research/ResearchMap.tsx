@@ -4,16 +4,20 @@ import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { AreaSelection, GeoPosition, ResearchFeature } from '@/types/research';
+import { RESEARCH_LAYERS } from '@/config/researchLayers';
 import { formatDistance, measureArea, measureDistance, validMeasurementArea } from '@/utils/measurements';
 
 interface ResearchMapProps {
   area: AreaSelection | null;
   location?: { coordinates: GeoPosition } | null;
+  locateRequest?: { feature: ResearchFeature; sequence: number } | null;
   features: readonly ResearchFeature[];
   selectedFeatureId: string | null;
   selectedFeatureLayerId?: ResearchFeature['layerId'] | null;
   onSelectFeature: (feature: ResearchFeature) => void;
   isEditingBoundary: boolean;
+  isRefining?: boolean;
+  isFreeDraw?: boolean;
   draftBoundary: readonly GeoPosition[];
   showDraftPreview: boolean;
   isSavingBoundary: boolean;
@@ -55,18 +59,21 @@ function featureStyle(feature: ResearchFeature, selected: boolean): L.PathOption
     opacity: 0.95,
     fillColor: color,
     fillOpacity: selected ? 0.34 : 0.16,
-    dashArray: feature.status === 'proposed' || feature.status === 'consultation' || feature.development?.stage === 'rule-potential' ? '7 5' : undefined
+    dashArray: feature.containment === 'intersects' ? '2 5' : feature.confidence.geography === 'approximate' ? '7 4' : feature.status === 'proposed' || feature.status === 'consultation' || feature.development?.stage === 'rule-potential' ? '7 5' : undefined
   };
 }
 
 export function ResearchMap({
   area,
   location,
+  locateRequest,
   features,
   selectedFeatureId,
   selectedFeatureLayerId,
   onSelectFeature,
   isEditingBoundary,
+  isRefining,
+  isFreeDraw,
   draftBoundary,
   showDraftPreview,
   isSavingBoundary,
@@ -146,7 +153,7 @@ export function ResearchMap({
 
     boundaryLayer.clearLayers();
     if (!area) {
-      map.fitBounds(INDIA_BOUNDS, { padding: [28, 28] });
+      map.fitBounds(INDIA_BOUNDS, { padding: [28, 28], animate: false });
       return;
     }
 
@@ -161,13 +168,22 @@ export function ResearchMap({
     }).addTo(boundaryLayer);
 
     const [west, south, east, north] = area.bbox;
-    map.fitBounds([[south, west], [north, east]], { padding: [36, 36], maxZoom: 12 });
+    map.fitBounds([[south, west], [north, east]], { padding: [36, 36], maxZoom: 12, animate: false });
   }, [area]);
 
   useEffect(() => {
     if (!location || !mapRef.current) return;
     mapRef.current.setView([location.coordinates[1], location.coordinates[0]], 14);
   }, [location]);
+
+  useEffect(() => {
+    if (!locateRequest?.feature.geometry || !mapRef.current) return;
+    const bounds = L.geoJSON(locateRequest.feature.geometry as unknown as GeoJSON.GeoJsonObject).getBounds();
+    if (bounds.isValid()) {
+      mapRef.current.fitBounds(bounds, { padding: [40, 40], maxZoom: 16, animate: false });
+      containerRef.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [locateRequest]);
 
   useEffect(() => {
     const draftLayer = draftLayerRef.current;
@@ -245,11 +261,11 @@ export function ResearchMap({
     const map = mapRef.current;
     if (!map) return;
     if (!area) {
-      map.fitBounds(INDIA_BOUNDS, { padding: [28, 28] });
+      map.fitBounds(INDIA_BOUNDS, { padding: [28, 28], animate: false });
       return;
     }
     const [west, south, east, north] = area.bbox;
-    map.fitBounds([[south, west], [north, east]], { padding: [36, 36], maxZoom: 12 });
+    map.fitBounds([[south, west], [north, east]], { padding: [36, 36], maxZoom: 12, animate: false });
   }
 
   return (
@@ -261,6 +277,7 @@ export function ResearchMap({
           {measurementMode && <><button type="button" onClick={() => setMeasurementPoints((points) => points.slice(0, -1))} disabled={!measurementPoints.length} className="rounded px-2 py-1 hover:bg-white/10 disabled:opacity-40">Undo point</button><button type="button" onClick={() => setMeasurementPoints([])} className="rounded px-2 py-1 hover:bg-white/10">Clear</button></>}
           <button type="button" onClick={recenter} className="ml-auto rounded border border-white/20 px-2 py-1 font-semibold hover:bg-white/10">{area ? 'Recenter area' : 'Recenter India'}</button>
         </div>
+        {features.length > 0 && <details className="mt-1"><summary className="cursor-pointer text-cyan-200">Map legend</summary><p className="mt-1 leading-5">Colours identify layers. Dashed outline: approximate geography; dotted outline: crosses or touches boundary. Proposed or consultation records use a dashed outline. Lists and details give exact labels.</p><ul className="mt-1 flex flex-wrap gap-x-3">{Array.from(new Set(features.map((feature) => feature.layerId))).map((id) => <li key={id} className="flex items-center gap-1"><span aria-hidden="true" className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: layerColors[id] ?? '#22d3ee' }} />{RESEARCH_LAYERS.find((layer) => layer.id === id)?.name ?? id}</li>)}</ul></details>}
         {measurementMode && <p role="status" className="mt-1 leading-5">{measurementPoints.length} points · {measurementMode === 'distance' ? (measurementPoints.length < 2 ? 'Add at least two points.' : `Approximate distance: ${formatDistance(measureDistance(measurementPoints))}.`) : (measurementPoints.length < 3 ? 'Add at least three points.' : validMeasurementArea(measurementPoints) ? `Approximate area: ${(measureArea(measurementPoints) / 10000).toFixed(2)} ha.` : 'Invalid area sketch. Remove crossing, duplicate or collinear points.')} Not a survey. Escape exits.</p>}
       </div>}
       {!area && !isEditingBoundary ? (
@@ -271,14 +288,14 @@ export function ResearchMap({
       ) : null}
       {isEditingBoundary ? (
         <div className="pointer-events-auto absolute inset-x-0 top-0 m-5 max-w-sm rounded-xl border border-amber-300/30 bg-slate-950/90 p-4 shadow-2xl backdrop-blur">
-          <p className="text-sm font-semibold text-amber-100">Edit boundary</p>
+          <p className="text-sm font-semibold text-amber-100">{isRefining ? 'Refine returned evidence' : 'Edit boundary'}</p>
           <p className="mt-1 text-xs leading-5 text-slate-300">Click the map to add points. The boundary closes automatically once you add three points.</p>
           <label className="mt-3 flex w-fit cursor-pointer items-center gap-2 text-xs font-semibold text-slate-200">
             <input type="checkbox" checked={showDraftPreview} onChange={(event) => onShowDraftPreviewChange(event.target.checked)} className="accent-amber-300" />
             Show draft preview
           </label>
           <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" onClick={onFinishBoundary} disabled={draftBoundary.length < 3 || isSavingBoundary} className="rounded-md bg-amber-300 px-3 py-2 text-xs font-bold text-slate-950 disabled:cursor-not-allowed disabled:opacity-40">{area && area.id !== 'local:session' ? 'Finish boundary' : 'Confirm temporary area'}</button>
+            <button type="button" onClick={onFinishBoundary} disabled={draftBoundary.length < 3 || isSavingBoundary} className="rounded-md bg-amber-300 px-3 py-2 text-xs font-bold text-slate-950 disabled:cursor-not-allowed disabled:opacity-40">{isRefining ? 'Confirm refinement' : isFreeDraw || !area || area.id === 'local:session' ? 'Confirm temporary area' : 'Finish boundary'}</button>
             <button type="button" onClick={onUndoBoundaryPoint} disabled={draftBoundary.length === 0 || isSavingBoundary} className="rounded-md border border-white/15 px-3 py-2 text-xs font-semibold text-slate-200 enabled:hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-40">Undo last point</button>
             <button type="button" onClick={onCancelBoundary} className="rounded-md border border-white/15 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/5">Cancel</button>
           </div>

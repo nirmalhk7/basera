@@ -348,7 +348,7 @@ describe('ResearchWorkspace orchestration', () => {
     await searchAndConfirm();
     fireEvent.click(screen.getByRole('button', { name: 'future' }));
     fireEvent.click(screen.getByRole('checkbox', { name: /Flood risk/i }));
-    await screen.findByText(/No live future source adapter is configured/i);
+    await screen.findAllByText(/No live future source adapter is configured/i);
     expect(screen.getAllByText('unavailable').length).toBeGreaterThan(0);
   });
 

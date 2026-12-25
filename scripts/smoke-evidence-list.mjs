@@ -18,19 +18,24 @@ try {
   try {
     for (const viewport of [{width: 1440, height: 900}, {width: 390, height: 844}, {width: 320, height: 800}]) {
       const page = await browser.newPage({ viewport });
+      await page.clock.install();
       const errors = [];
       let queryCount = 0;
+      let planCount = 0;
+      let failNext = false;
       page.on('pageerror', (error) => errors.push(error.message));
       await page.route('**/*', async (route) => {
         const url = new URL(route.request().url());
         if (url.origin !== origin) return route.abort();
         if (url.pathname === '/api/areas/search') return route.fulfill({ json: { results: [url.searchParams.get('q') === 'Second area' ? { ...area, id: 'osm:relation/2', name: 'Second area', displayName: 'Second area, India' } : area], source: null } });
-        if (url.pathname === '/api/plans/documents') return route.fulfill({ json: { area: 'Bengaluru', coverage: 'partial', compiledAt: '2026-01-01', indexChecked: true, note: 'Synthetic partial compilation', documents: [{ title: 'Synthetic report', publisher: 'Fixture authority', url: 'https://example.test/report.pdf', outcome: 'extracted', evidence: [{ page: 3, title: 'Synthetic plan', status: 'proposed', dateMention: '2025', locations: [], extent: [], references: [], scope: 'city-specific-index', table: false }] }] } });
+        if (url.pathname === '/api/plans/documents') { planCount++; const batch = Number(url.searchParams.get('batch')); return route.fulfill({ json: { area: 'Bengaluru', coverage: 'partial', compiledAt: '2026-01-01', indexChecked: true, batch, hasMore: batch === 1, note: 'Synthetic partial compilation', documents: [{ title: 'Synthetic report', publisher: 'Fixture authority', url: 'https://example.test/report.pdf', outcome: 'extracted', evidence: [{ page: 3, title: 'Synthetic plan', status: 'proposed', dateMention: '2025', locations: [], extent: [], references: [], scope: 'city-specific-index', table: false }] }] } }); }
         if (url.pathname === '/api/areas/catalog') return route.fulfill({ json: { layers: [] } });
         if (url.pathname === '/api/layers/query') {
           queryCount += 1;
+          if (failNext) { failNext = false; return route.fulfill({ status: 503, json: { error: 'Synthetic refresh failure' } }); }
           const { layerIds } = route.request().postDataJSON();
-          const layers = layerIds.map((layerId) => ({ layerId, features: [{ ...feature, layerId, title: layerId === 'transport' ? 'Synthetic station' : layerId === 'roads' ? 'Synthetic road' : 'Synthetic clinic', geometry: layerId === 'transport' ? { type: 'LineString', coordinates: [[73.8,18.49],[73.87,18.53]] } : layerId === 'roads' ? { type: 'Polygon', coordinates: [[[73.8,18.47],[73.86,18.47],[73.86,18.50],[73.8,18.47]]] } : feature.geometry }], coverage: { layerId, level: 'partial', message: 'Synthetic partial coverage', retryable: false } }));
+          const now = await page.evaluate(() => new Date().toISOString());
+          const layers = layerIds.map((layerId) => ({ layerId, features: layerId === 'water' ? [] : [{ ...feature, source: { ...feature.source, fetchedAt: now }, layerId, title: layerId === 'transport' ? 'Synthetic station' : layerId === 'roads' ? 'Synthetic road' : 'Synthetic clinic', geometry: layerId === 'transport' ? { type: 'LineString', coordinates: [[73.8,18.49],[73.87,18.53]] } : layerId === 'roads' ? { type: 'Polygon', coordinates: [[[73.8,18.47],[73.86,18.47],[73.86,18.50],[73.8,18.47]]] } : feature.geometry }], coverage: { layerId, level: layerId === 'water' ? 'failed' : 'partial', message: layerId === 'water' ? 'Synthetic source failure' : 'Synthetic partial coverage', generatedAt: now, sourcesSucceeded: layerId === 'water' ? [] : [{ name: 'Fixture source', url: 'https://example.com' }], retryable: false } }));
           return route.fulfill({ json: { area, mode: 'current', layers } });
         }
         return route.continue();
@@ -83,7 +88,16 @@ try {
       await page.waitForFunction(() => document.activeElement?.id === 'evidence-title');
       await page.getByRole('button', { name: 'Return to evidence list' }).click();
       assert.equal(await row.evaluate((element) => document.activeElement === element), true);
-      assert.equal(await page.getByText('Synthetic partial coverage').count(), 1);
+      assert.ok(await page.getByText('Synthetic partial coverage').count() >= 1);
+      await page.getByRole('button', { name: 'Draw a temporary area' }).click();
+      await map.scrollIntoViewIfNeeded();
+      const freeBox = await map.boundingBox();
+      for (const x of [0.25, 0.45, 0.65]) await page.mouse.click(freeBox.x + freeBox.width*x, freeBox.y + freeBox.height*0.84);
+      await page.getByRole('button', { name: 'Confirm temporary area' }).click();
+      await page.getByRole('alert').filter({ hasText: 'Boundary geometry is not acceptable' }).waitFor();
+      await map.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await page.getByText('1 of 1 returned layer features').waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Download source summary' }).isEnabled(), true);
       assert.equal(queryCount, requestsBeforeFilter);
       const downloadPromise = page.waitForEvent('download');
       await page.getByRole('button', { name: 'Download source summary' }).click();
@@ -92,6 +106,7 @@ try {
       const exported = JSON.parse(await readFile(await download.path(), 'utf8'));
       assert.equal(exported.layers[0].coverage.level, 'partial');
       assert.equal(exported.layers[0].sources[0].name, 'Fixture source');
+      assert.equal(exported.layers[0].coverage.freshness, 'fresh');
       assert.ok(!JSON.stringify(exported).includes('Synthetic fixture'));
       assert.equal(queryCount, requestsBeforeFilter);
       await page.getByRole('checkbox', { name: /Emergency services/ }).check();
@@ -116,6 +131,10 @@ try {
       await page.getByLabel('Filter returned layer features').clear();
       await page.getByRole('checkbox', { name: /Road network/ }).check();
       await page.getByText('4 of 4 returned layer features').waitFor();
+      await page.getByRole('checkbox', { name: /Water features/ }).check();
+      await page.getByRole('list', { name: 'Selected layer coverage' }).getByText(/Water features.*failed.*Synthetic source failure/).waitFor();
+      await page.getByRole('checkbox', { name: /Water features/ }).uncheck();
+      await page.getByText('4 of 4 returned layer features').waitFor();
       await page.getByRole('button', { name: /Synthetic clinic.*Emergency services/ }).click();
       await page.getByRole('button', { name: 'Measure distance' }).click();
       for (const [stroke, count] of [['#38bdf8', 1], ['#fbbf24', 2]]) {
@@ -125,12 +144,63 @@ try {
         assert.equal(await page.getByRole('button', { name: /Synthetic clinic.*Emergency services/ }).getAttribute('aria-pressed'), 'true');
       }
       await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: /Synthetic clinic.*Healthcare/ }).click();
+      const beforeLocate = await boundary.boundingBox();
+      const beforeLocateRequests = queryCount;
+      await page.getByRole('button', { name: 'Locate on map' }).click();
+      const afterLocate = await boundary.boundingBox();
+      assert.ok(afterLocate.width > beforeLocate.width);
+      assert.equal(queryCount, beforeLocateRequests);
+      await page.getByText('Map legend').click();
+      await page.getByText(/Dashed outline: approximate geography/).waitFor();
+      await page.getByRole('button', { name: 'Recenter area' }).click();
+      const requestsBeforeRefine = queryCount;
+      await page.getByRole('button', { name: 'Refine returned evidence' }).click();
+      await map.scrollIntoViewIfNeeded();
+      const bounds = await boundary.boundingBox();
+      for (const [x, y] of [[0.65,0.72],[0.8,0.72],[0.8,0.86]]) await page.mouse.click(bounds.x + bounds.width * x, bounds.y + bounds.height * y);
+      assert.equal(await page.getByRole('button', { name: 'Confirm refinement' }).isEnabled(), true);
+      await page.getByRole('button', { name: 'Confirm refinement' }).click();
+      await page.getByText(/Filtered already-returned parent records only/).waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Download source summary' }).isDisabled(), true);
+      assert.equal(await page.getByRole('checkbox', { name: /Healthcare/ }).isDisabled(), true);
+      await page.clock.fastForward('30:01');
+      await page.getByText(/Temporary refinement expired/).waitFor();
+      assert.equal(queryCount, requestsBeforeRefine);
+      await page.getByText(/Observation freshness: stale/).waitFor();
+      const staleDownload = page.waitForEvent('download');
+      await page.getByRole('button', { name: 'Download source summary' }).click();
+      const staleJson = JSON.parse(await readFile(await (await staleDownload).path(), 'utf8'));
+      assert.equal(staleJson.layers[0].coverage.freshness, 'stale');
+      await page.getByRole('button', { name: 'Refresh selected layers' }).click();
+      await page.getByText('4 of 4 returned layer features').waitFor();
+      failNext = true;
+      await page.getByRole('button', { name: 'Refresh selected layers' }).click();
+      await page.getByText('Synthetic refresh failure').waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Download source summary' }).isDisabled(), true);
+      await page.getByRole('button', { name: 'Refresh selected layers' }).click();
+      await page.getByText('4 of 4 returned layer features').waitFor();
+      await page.getByText(/Observation freshness: within 30 seconds/).waitFor();
       assert.deepEqual(errors, []);
       await page.getByRole('button', { name: 'future', exact: true }).click();
+      const offMapBefore = await boundary.boundingBox();
       await page.getByRole('button', { name: 'Check BMRCL documents' }).click();
       await page.getByText('Synthetic plan').waitFor();
+      const offMapAfter = await boundary.boundingBox();
+      assert.equal(offMapBefore.width, offMapAfter.width);
+      assert.equal(await page.getByRole('button', { name: 'Locate on map' }).count(), 0);
       await page.getByText(/Coverage: partial/).waitFor();
       assert.equal(await page.getByRole('link', { name: 'Source PDF, page 3' }).getAttribute('href'), 'https://example.test/report.pdf#page=3');
+      await page.getByRole('button', { name: 'Next batch' }).click();
+      await page.getByText('Batch 2', { exact: true }).waitFor();
+      const beforePlanExport = planCount;
+      const planDownload = page.waitForEvent('download');
+      await page.getByRole('button', { name: 'Download source summary' }).click();
+      const planJson = JSON.parse(await readFile(await (await planDownload).path(), 'utf8'));
+      assert.equal(planJson.planning.status, 'partial');
+      assert.equal(planJson.planning.citations[0].page, 3);
+      assert.equal(planJson.planning.citations[0].status, 'proposed');
+      assert.equal(planCount, beforePlanExport);
       await page.getByLabel('Search for an area').fill('Second area');
       await page.getByRole('button', { name: 'Search', exact: true }).click();
       await page.getByRole('button', { name: /Second area, India/ }).click();

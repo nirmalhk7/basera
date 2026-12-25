@@ -7,9 +7,10 @@ interface EvidencePanelProps {
   feature: ResearchFeature | null;
   areaLabel?: string;
   onReturn?: () => void;
+  onLocate?: () => void;
 }
 
-export function EvidencePanel({ feature, areaLabel, onReturn }: EvidencePanelProps) {
+export function EvidencePanel({ feature, areaLabel, onReturn, onLocate }: EvidencePanelProps) {
   if (!feature) {
     return (
       <aside aria-labelledby="evidence-title" className="border-l border-white/10 bg-slate-950/80 p-5 lg:overflow-y-auto">
@@ -24,11 +25,12 @@ export function EvidencePanel({ feature, areaLabel, onReturn }: EvidencePanelPro
     <aside aria-labelledby="evidence-title" className="border-l border-white/10 bg-slate-950/80 p-5 lg:overflow-y-auto">
       <p className="text-[10px] font-bold tracking-[0.22em] text-cyan-300/80 uppercase">Evidence</p>
       <h2 id="evidence-title" tabIndex={-1} className="mt-1 text-base font-semibold text-white">{feature.title}</h2>
+      {onLocate && <button type="button" onClick={onLocate} className="mt-2 mr-3 text-xs text-cyan-300 underline">Locate on map</button>}
       {onReturn && <button type="button" onClick={onReturn} className="mt-2 text-xs text-cyan-300 underline">Return to evidence list</button>}
       <p className="mt-1 text-xs font-medium text-cyan-200">{feature.layerId} · {developmentStages.find(({ key }) => key === feature.development?.stage)?.label ?? feature.status}</p>
       {feature.containment === 'intersects' ? (
         <p className="mt-3 rounded-md border border-amber-300/25 bg-amber-300/[0.08] px-3 py-2 text-xs leading-5 text-amber-100">
-          Boundary relation: intersects. The source geometry crosses the selected area; it is not wholly inside.
+          Boundary relation: intersects. The source geometry crosses or touches the selected boundary; it is not wholly inside.
         </p>
       ) : null}
       <p className="mt-4 text-sm leading-6 text-slate-300">{feature.explanation}</p>
