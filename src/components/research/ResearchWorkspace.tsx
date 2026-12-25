@@ -18,7 +18,7 @@ import type {
 } from '@/types/research';
 import { AreaSearch, type AreaSearchSource } from './AreaSearch';
 import { EvidencePanel } from './EvidencePanel';
-import { EvidenceList } from './EvidenceList';
+import { EvidenceList, evidenceRowId } from './EvidenceList';
 import { LayerCatalog, type LayerCoverageView } from './LayerCatalog';
 import { DevelopmentEvidenceControls } from './DevelopmentEvidenceControls';
 import { canMapFeature, developmentStages, evidenceForStage, type DevelopmentStage } from '@/domain/neighborhoodEvidence';
@@ -371,7 +371,7 @@ export function ResearchWorkspace() {
 
   function inspectStageRecord(feature: ResearchFeature) {
     setSelectedFeature(feature);
-    requestAnimationFrame(() => document.getElementById('selected-map-evidence')?.scrollIntoView({ block: 'nearest' }));
+    requestAnimationFrame(() => document.getElementById('evidence-title')?.focus());
   }
 
   function chooseStage(candidate: DevelopmentStage) {
@@ -415,8 +415,8 @@ export function ResearchWorkspace() {
           {boundaryError ? <p role="alert" className="px-5 pb-3 text-sm text-rose-300">{boundaryError}</p> : null}
           {layerError ? <p role="alert" className="px-5 pb-5 text-sm text-rose-300">{layerError}</p> : null}
         </aside>
-        <div className="order-1 lg:order-2"><ResearchMap area={confirmedArea} features={stageEvidence?.onMap ?? activeFeatures.filter(canMapFeature)} selectedFeatureId={selectedFeature?.id ?? null} onSelectFeature={setSelectedFeature} isEditingBoundary={isEditingBoundary} draftBoundary={draftBoundary} showDraftPreview={showDraftPreview} isSavingBoundary={isSavingBoundary} onBoundaryPoint={addBoundaryPoint} onUndoBoundaryPoint={undoBoundaryPoint} onShowDraftPreviewChange={setShowDraftPreview} onFinishBoundary={finishBoundaryEdit} onCancelBoundary={resetBoundaryEdit} /></div>
-        <div id="selected-map-evidence" className="order-3"><EvidencePanel feature={selectedFeature} areaLabel={confirmedArea?.displayName} /></div>
+        <div className="order-1 lg:order-2"><ResearchMap area={confirmedArea} features={stageEvidence?.onMap ?? activeFeatures.filter(canMapFeature)} selectedFeatureId={selectedFeature?.id ?? null} selectedFeatureLayerId={selectedFeature?.layerId ?? null} onSelectFeature={setSelectedFeature} isEditingBoundary={isEditingBoundary} draftBoundary={draftBoundary} showDraftPreview={showDraftPreview} isSavingBoundary={isSavingBoundary} onBoundaryPoint={addBoundaryPoint} onUndoBoundaryPoint={undoBoundaryPoint} onShowDraftPreviewChange={setShowDraftPreview} onFinishBoundary={finishBoundaryEdit} onCancelBoundary={resetBoundaryEdit} /></div>
+        <div id="selected-map-evidence" className="order-3"><EvidencePanel feature={selectedFeature} areaLabel={confirmedArea?.displayName} onReturn={selectedFeature ? () => (document.getElementById(evidenceRowId(selectedFeature)) ?? document.getElementById('evidence-filter'))?.focus() : undefined} /></div>
       </div>
     </main>
   );

@@ -4,11 +4,13 @@ import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { AreaSelection, GeoPosition, ResearchFeature } from '@/types/research';
+import { measureArea, measureDistance } from '@/utils/measurements';
 
 interface ResearchMapProps {
   area: AreaSelection | null;
   features: readonly ResearchFeature[];
   selectedFeatureId: string | null;
+  selectedFeatureLayerId?: ResearchFeature['layerId'] | null;
   onSelectFeature: (feature: ResearchFeature) => void;
   isEditingBoundary: boolean;
   draftBoundary: readonly GeoPosition[];
@@ -60,6 +62,7 @@ export function ResearchMap({
   area,
   features,
   selectedFeatureId,
+  selectedFeatureLayerId,
   onSelectFeature,
   isEditingBoundary,
   draftBoundary,
@@ -76,6 +79,9 @@ export function ResearchMap({
   const boundaryLayerRef = useRef<L.FeatureGroup | null>(null);
   const draftLayerRef = useRef<L.FeatureGroup | null>(null);
   const researchLayerRef = useRef<L.FeatureGroup | null>(null);
+  const measurementLayerRef = useRef<L.FeatureGroup | null>(null);
+  const [measurementMode, setMeasurementMode] = useState<'distance' | 'area' | null>(null);
+  const [measurementPoints, setMeasurementPoints] = useState<readonly GeoPosition[]>([]);
   const [tilesFailed, setTilesFailed] = useState(false);
 
   useEffect(() => {
@@ -105,6 +111,7 @@ export function ResearchMap({
     boundaryLayerRef.current = L.featureGroup().addTo(map);
     researchLayerRef.current = L.featureGroup().addTo(map);
     draftLayerRef.current = L.featureGroup().addTo(map);
+    measurementLayerRef.current = L.featureGroup().addTo(map);
     mapRef.current = map;
 
     return () => {
@@ -113,6 +120,7 @@ export function ResearchMap({
       boundaryLayerRef.current = null;
       researchLayerRef.current = null;
       draftLayerRef.current = null;
+      measurementLayerRef.current = null;
     };
   }, []);
 
@@ -121,12 +129,13 @@ export function ResearchMap({
     if (!map) return;
     const handleMapClick = (event: L.LeafletMouseEvent) => {
       if (isEditingBoundary) onBoundaryPoint([event.latlng.lng, event.latlng.lat]);
+      else if (measurementMode) setMeasurementPoints((points) => points.length < 200 ? [...points, [event.latlng.lng, event.latlng.lat]] : points);
     };
     map.on('click', handleMapClick);
     return () => {
       map.off('click', handleMapClick);
     };
-  }, [isEditingBoundary, onBoundaryPoint]);
+  }, [isEditingBoundary, measurementMode, onBoundaryPoint]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -179,14 +188,27 @@ export function ResearchMap({
   }, [area, draftBoundary, isEditingBoundary, showDraftPreview]);
 
   useEffect(() => {
+    const layer = measurementLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+    if (!measurementMode || isEditingBoundary) return;
+    const points = measurementPoints.map(([lon, lat]): L.LatLngTuple => [lat, lon]);
+    const style = { color: '#f8fafc', weight: 3, dashArray: '4 4', interactive: false };
+    if (measurementMode === 'area' && points.length >= 3) L.polygon(points, { ...style, fillOpacity: 0.12 }).addTo(layer);
+    else if (points.length >= 2) L.polyline(points, style).addTo(layer);
+    points.forEach((point) => L.circleMarker(point, { ...style, radius: 4, fillOpacity: 1 }).addTo(layer));
+  }, [measurementMode, measurementPoints, isEditingBoundary]);
+
+  useEffect(() => {
     const layer = researchLayerRef.current;
     if (!layer) return;
     layer.clearLayers();
 
     features.forEach((feature) => {
       if (!feature.geometry) return;
-      const selected = feature.id === selectedFeatureId;
+      const selected = feature.id === selectedFeatureId && feature.layerId === selectedFeatureLayerId;
       const geoLayer = L.geoJSON(feature.geometry as unknown as GeoJSON.GeoJsonObject, {
+        interactive: !measurementMode && !isEditingBoundary,
         style: () => featureStyle(feature, selected),
         pointToLayer: (_, latLng) => L.circleMarker(latLng, {
           ...featureStyle(feature, selected),
@@ -200,7 +222,7 @@ export function ResearchMap({
       });
       geoLayer.addTo(layer);
     });
-  }, [features, onSelectFeature, selectedFeatureId]);
+  }, [features, onSelectFeature, selectedFeatureId, selectedFeatureLayerId, measurementMode, isEditingBoundary]);
 
   function recenter() {
     const map = mapRef.current;
@@ -217,8 +239,15 @@ export function ResearchMap({
     <section aria-label="Research map" className="relative h-[480px] overflow-hidden bg-slate-950 lg:h-full lg:min-h-0">
       <div ref={containerRef} className="absolute inset-0 z-0" />
       <button type="button" onClick={recenter} className="absolute right-3 top-3 rounded-md border border-white/20 bg-slate-950/90 px-3 py-2 text-xs font-semibold text-white shadow-lg hover:bg-slate-800">{area ? 'Recenter area' : 'Recenter India'}</button>
+      {!isEditingBoundary && <div className="absolute left-3 top-3 rounded-lg border border-white/20 bg-slate-950/95 p-2 text-xs text-slate-200 shadow-lg">
+        <div className="flex gap-2">
+          {(['distance', 'area'] as const).map((mode) => <button key={mode} type="button" aria-pressed={measurementMode === mode} onClick={() => { setMeasurementMode(measurementMode === mode ? null : mode); setMeasurementPoints([]); }} className="rounded px-2 py-1 capitalize hover:bg-white/10 aria-pressed:bg-cyan-300 aria-pressed:text-slate-950">Measure {mode}</button>)}
+          {measurementMode && <button type="button" onClick={() => setMeasurementPoints([])} className="rounded px-2 py-1 hover:bg-white/10">Clear</button>}
+        </div>
+        {measurementMode && <p role="status" className="mt-1 max-w-64 leading-5">Click the map to add up to 200 points. Approximate {measurementMode}: {measurementMode === 'distance' ? `${(measureDistance(measurementPoints) / 1000).toFixed(2)} km` : `${(measureArea(measurementPoints) / 10000).toFixed(2)} ha`}. Not a survey.</p>}
+      </div>}
       {!area ? (
-        <div className="pointer-events-none absolute inset-x-0 top-0 m-5 max-w-sm rounded-xl border border-white/10 bg-slate-950/85 p-4 shadow-2xl backdrop-blur">
+        <div className="pointer-events-none absolute inset-x-0 top-16 m-5 max-w-sm rounded-xl border border-white/10 bg-slate-950/85 p-4 shadow-2xl backdrop-blur">
           <p className="text-sm font-semibold text-slate-100">Select and confirm an area</p>
           <p className="mt-1 text-xs leading-5 text-slate-400">The map will draw only boundaries and research evidence returned for your confirmed scope.</p>
         </div>

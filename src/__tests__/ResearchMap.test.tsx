@@ -83,3 +83,22 @@ it('renders marker, line and closed polygon previews independently of the confir
   expect(finish).toBeDisabled();
   expect(boundary()).toBe(confirmedPath);
 });
+
+it('highlights only the selected layer when an entity appears in two layers', () => {
+  const base = {
+    id: 'node/1', title: 'Synthetic facility', geometry: { type: 'Point' as const, coordinates: [73.8, 18.5] as const },
+    mode: 'current' as const, status: 'operational' as const, impact: 'unclear' as const, explanation: 'Fixture',
+    source: { name: 'Fixture', url: 'https://example.test', sourceType: 'community' as const, fetchedAt: '2026-01-01' },
+    confidence: { evidence: 'medium' as const, geography: 'exact' as const },
+  };
+  const props = {
+    area, features: [{ ...base, layerId: 'healthcare' as const }, { ...base, layerId: 'emergency' as const }],
+    selectedFeatureId: base.id, selectedFeatureLayerId: 'healthcare' as const,
+    isEditingBoundary: false, isSavingBoundary: false, draftBoundary: [], showDraftPreview: true,
+    onSelectFeature: vi.fn(), onBoundaryPoint: vi.fn(), onUndoBoundaryPoint: vi.fn(),
+    onShowDraftPreviewChange: vi.fn(), onFinishBoundary: vi.fn(), onCancelBoundary: vi.fn(),
+  };
+  const { container } = render(<ResearchMap {...props} />);
+  expect(container.querySelector('path[stroke="#fb7185"]')).toHaveAttribute('stroke-width', '4');
+  expect(container.querySelector('path[stroke="#f43f5e"]')).toHaveAttribute('stroke-width', '2');
+});

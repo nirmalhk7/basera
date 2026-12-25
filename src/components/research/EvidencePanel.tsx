@@ -6,9 +6,10 @@ import { developmentStages } from '@/domain/neighborhoodEvidence';
 interface EvidencePanelProps {
   feature: ResearchFeature | null;
   areaLabel?: string;
+  onReturn?: () => void;
 }
 
-export function EvidencePanel({ feature, areaLabel }: EvidencePanelProps) {
+export function EvidencePanel({ feature, areaLabel, onReturn }: EvidencePanelProps) {
   if (!feature) {
     return (
       <aside aria-labelledby="evidence-title" className="border-l border-white/10 bg-slate-950/80 p-5 lg:overflow-y-auto">
@@ -22,7 +23,8 @@ export function EvidencePanel({ feature, areaLabel }: EvidencePanelProps) {
   return (
     <aside aria-labelledby="evidence-title" className="border-l border-white/10 bg-slate-950/80 p-5 lg:overflow-y-auto">
       <p className="text-[10px] font-bold tracking-[0.22em] text-cyan-300/80 uppercase">Evidence</p>
-      <h2 id="evidence-title" className="mt-1 text-base font-semibold text-white">{feature.title}</h2>
+      <h2 id="evidence-title" tabIndex={-1} className="mt-1 text-base font-semibold text-white">{feature.title}</h2>
+      {onReturn && <button type="button" onClick={onReturn} className="mt-2 text-xs text-cyan-300 underline">Return to evidence list</button>}
       <p className="mt-1 text-xs font-medium text-cyan-200">{feature.layerId} · {developmentStages.find(({ key }) => key === feature.development?.stage)?.label ?? feature.status}</p>
       {feature.containment === 'intersects' ? (
         <p className="mt-3 rounded-md border border-amber-300/25 bg-amber-300/[0.08] px-3 py-2 text-xs leading-5 text-amber-100">

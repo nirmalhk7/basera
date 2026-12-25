@@ -13,17 +13,27 @@ const feature: ResearchFeature = {
 };
 
 describe('returned evidence list', () => {
-  it('filters only returned records and selects one for inspection', () => {
+  it('filters only returned layer features and selects one for inspection', () => {
     const select = vi.fn();
     const offMap: ResearchFeature = { ...feature, id: 'node/2', title: 'Example school', layerId: 'education', geometry: undefined };
     render(<EvidenceList features={[feature, offMap]} selectedFeature={null} onSelect={select} />);
-    expect(screen.getByText('2 of 2 returned records')).toBeInTheDocument();
+    expect(screen.getByText('2 of 2 returned layer features')).toBeInTheDocument();
     expect(screen.getByText(/Off map/)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Filter returned records'), { target: { value: 'HEALTHCARE' } });
-    expect(screen.getByText('1 of 2 returned records')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Filter returned layer features'), { target: { value: 'HEALTHCARE' } });
+    expect(screen.getByText('1 of 2 returned layer features')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Example clinic/ }));
     expect(select).toHaveBeenCalledWith(feature);
-    fireEvent.change(screen.getByLabelText('Filter returned records'), { target: { value: 'missing' } });
-    expect(screen.getByText('No returned records match this filter.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Filter returned layer features'), { target: { value: 'missing' } });
+    expect(screen.getByText('No returned layer features match this filter.')).toBeInTheDocument();
   });
+  it('matches the displayed layer name and the internal alias', () => {
+    const transport: ResearchFeature = { ...feature, layerId: 'transport', title: 'Example station' };
+    render(<EvidenceList features={[transport]} selectedFeature={null} onSelect={vi.fn()} />);
+    const filter = screen.getByLabelText('Filter returned layer features');
+    fireEvent.change(filter, { target: { value: 'public transport' } });
+    expect(screen.getByRole('button', { name: /Example station.*Public transport/ })).toBeInTheDocument();
+    fireEvent.change(filter, { target: { value: 'transport' } });
+    expect(screen.getByText('1 of 1 returned layer features')).toBeInTheDocument();
+  });
+
 });

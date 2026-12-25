@@ -16,16 +16,22 @@ try {
   assert.match(output, /Ready in/);
   const browser = await chromium.launch({ executablePath: process.env.PLAN_SMOKE_CHROMIUM || '/usr/bin/chromium', args: ['--no-sandbox'] });
   try {
-    for (const viewport of [{width: 1440, height: 900}, {width: 390, height: 844}]) {
+    for (const viewport of [{width: 1440, height: 900}, {width: 390, height: 844}, {width: 320, height: 800}]) {
       const page = await browser.newPage({ viewport });
       const errors = [];
+      let queryCount = 0;
       page.on('pageerror', (error) => errors.push(error.message));
       await page.route('**/*', async (route) => {
         const url = new URL(route.request().url());
         if (url.origin !== origin) return route.abort();
         if (url.pathname === '/api/areas/search') return route.fulfill({ json: { results: [area], source: null } });
         if (url.pathname === '/api/areas/catalog') return route.fulfill({ json: { layers: [] } });
-        if (url.pathname === '/api/layers/query') return route.fulfill({ json: { area, mode: 'current', layers: [{ layerId: 'healthcare', features: [feature], coverage: { layerId: 'healthcare', level: 'partial', message: 'Synthetic partial coverage', retryable: false } }] } });
+        if (url.pathname === '/api/layers/query') {
+          queryCount += 1;
+          const { layerIds } = route.request().postDataJSON();
+          const layers = layerIds.map((layerId) => ({ layerId, features: [{ ...feature, layerId, title: layerId === 'transport' ? 'Synthetic station' : 'Synthetic clinic' }], coverage: { layerId, level: 'partial', message: 'Synthetic partial coverage', retryable: false } }));
+          return route.fulfill({ json: { area, mode: 'current', layers } });
+        }
         return route.continue();
       });
       await page.goto(origin);
@@ -49,14 +55,44 @@ try {
       const after = await boundary.boundingBox();
       const afterBox = await map.boundingBox();
       assert.ok(Math.abs((before.x - box.x) - (after.x - afterBox.x)) < 3 && Math.abs((before.y - box.y) - (after.y - afterBox.y)) < 3, JSON.stringify({ viewport, before, after }));
+      await page.getByRole('button', { name: 'Measure distance' }).click();
+      const mapBox = await map.boundingBox();
+      await page.mouse.click(mapBox.x + mapBox.width * 0.4, mapBox.y + mapBox.height * 0.6);
+      await page.mouse.click(mapBox.x + mapBox.width * 0.6, mapBox.y + mapBox.height * 0.6);
+      const measured = await page.getByRole('status').filter({ hasText: 'Approximate distance' }).innerText();
+      assert.doesNotMatch(measured, /distance: 0.00 km/);
+      await page.getByRole('button', { name: 'Measure area' }).click();
+      await page.mouse.click(mapBox.x + mapBox.width * 0.4, mapBox.y + mapBox.height * 0.6);
+      await page.mouse.click(mapBox.x + mapBox.width * 0.6, mapBox.y + mapBox.height * 0.6);
+      await page.mouse.click(mapBox.x + mapBox.width * 0.5, mapBox.y + mapBox.height * 0.8);
+      const areaMeasurement = await page.getByRole('status').filter({ hasText: 'Approximate area' }).innerText();
+      assert.doesNotMatch(areaMeasurement, /area: 0.00 ha/);
+      await page.getByRole('button', { name: 'Measure area' }).click();
       await page.getByRole('checkbox', { name: /Healthcare/ }).check();
-      await page.getByText('1 of 1 returned records').waitFor();
-      await page.getByLabel('Filter returned records').fill('missing');
-      await page.getByText('No returned records match this filter.').waitFor();
-      await page.getByLabel('Filter returned records').fill('fixture');
-      await page.getByRole('button', { name: /Synthetic clinic/ }).click();
-      await page.getByRole('heading', { name: 'Synthetic clinic' }).waitFor();
+      await page.getByText('1 of 1 returned layer features').waitFor();
+      const requestsBeforeFilter = queryCount;
+      await page.getByLabel('Filter returned layer features').fill('missing');
+      await page.getByText('No returned layer features match this filter.').waitFor();
+      await page.getByLabel('Filter returned layer features').fill('fixture');
+      const row = page.getByRole('button', { name: /Synthetic clinic/ });
+      await row.focus();
+      await page.keyboard.press('Enter');
+      const heading = page.getByRole('heading', { name: 'Synthetic clinic' });
+      await heading.waitFor();
+      await page.waitForFunction(() => document.activeElement?.id === 'evidence-title');
+      await page.getByRole('button', { name: 'Return to evidence list' }).click();
+      assert.equal(await row.evaluate((element) => document.activeElement === element), true);
       assert.equal(await page.getByText('Synthetic partial coverage').count(), 1);
+      assert.equal(queryCount, requestsBeforeFilter);
+      await page.getByRole('checkbox', { name: /Emergency services/ }).check();
+      await page.getByText('2 of 2 returned layer features').waitFor();
+      await page.getByRole('button', { name: /Synthetic clinic.*Healthcare/ }).click();
+      assert.equal(await map.locator('path[stroke="#fb7185"]').getAttribute('stroke-width'), '4');
+      assert.equal(await map.locator('path[stroke="#f43f5e"]').getAttribute('stroke-width'), '2');
+      await page.getByRole('checkbox', { name: /Public transport/ }).check();
+      await page.getByText('3 of 3 returned layer features').waitFor();
+      await page.getByLabel('Filter returned layer features').fill('Public transport');
+      await page.getByRole('button', { name: /Synthetic station.*Public transport/ }).waitFor();
       assert.deepEqual(errors, []);
       await page.goto(origin + '/city-plans/pune');
       await page.getByText(/27 September 2025 Gazette rescinds/).waitFor();

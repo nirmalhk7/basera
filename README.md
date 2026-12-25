@@ -40,7 +40,8 @@ Points must be inside the selected boundary. Lines and polygons that cross it ar
 - Search and confirm Indian area boundaries with Nominatim attribution.
 - Query 13 capped Current OpenStreetMap layers using a compact area identity.
 - Keep source failures, unavailable layers, partial coverage, and successful empty results distinct.
-- Browse and filter returned evidence by name, layer, or source, then inspect its provenance without storing a permanent area profile. Coverage can be incomplete; consult each layer’s status.
+- Browse and filter returned layer features by name, layer, or source, then inspect their provenance without storing a permanent area profile. Coverage can be incomplete; consult each layer’s status.
+- Recenter the map and use the metric scale, or draw temporary approximate distance and area measurements. Measurements use a spherical Earth approximation and are not surveys or confirmed boundaries.
 
 ## 🛠️ Tech Stack
 
