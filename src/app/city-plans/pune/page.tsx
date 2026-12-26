@@ -1,14 +1,18 @@
-import type { Metadata } from 'next';
+import { publicPage } from '@/app/seo';
 import Link from 'next/link';
 import { puneSources, sourceReviewDate } from '@/domain/puneBuyerPilot';
 
-export const metadata: Metadata = { title: 'Pune metropolitan planning guide | Basera' };
+export const metadata = publicPage(
+  '/city-plans/pune',
+  'Pune Metropolitan Planning Guide | Basera',
+  'Find official Pune metropolitan planning sources, questions to ask about the applicable plan and routes to Maharashtra apartment or land checks.',
+);
 
 export default function CityPlansPage() {
   return (
     <main className="h-dvh overflow-y-auto bg-slate-950 text-slate-50">
       <div className="mx-auto max-w-5xl space-y-6 px-5 py-8 sm:px-8 sm:py-12">
-        <Link href="/" className="text-sm text-cyan-300 underline underline-offset-4">Back to the area research map</Link>
+        <Link href="/" prefetch={false} className="text-sm text-cyan-300 underline underline-offset-4">Back to the area research map</Link>
         <Link href="/city-plans" className="ml-4 text-sm text-cyan-300 underline underline-offset-4">All India coverage</Link>
         <header>
           <p className="text-sm font-medium text-cyan-300">Planning source pilot · Maharashtra</p>
