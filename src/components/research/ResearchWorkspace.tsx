@@ -21,6 +21,7 @@ import { EvidencePanel } from './EvidencePanel';
 import { LayerCatalog, type LayerCoverageView } from './LayerCatalog';
 import { DevelopmentEvidenceControls } from './DevelopmentEvidenceControls';
 import { canMapFeature, developmentStages, evidenceForStage, type DevelopmentStage } from '@/domain/neighborhoodEvidence';
+import { validateEditableAreaGeometry } from '@/utils/researchGeometry';
 
 const ResearchMap = dynamic(() => import('./ResearchMap').then((module) => module.ResearchMap), {
   ssr: false,
@@ -222,6 +223,10 @@ export function ResearchWorkspace() {
       type: 'Polygon' as const,
       coordinates: [[...draftBoundary, draftBoundary[0]]],
     };
+    if (!validateEditableAreaGeometry(geometry).valid) {
+      setBoundaryError('Boundary is invalid. Adjust the points and try again.');
+      return;
+    }
     const controller = new AbortController();
     boundarySaveRef.current = controller;
     setIsSavingBoundary(true);

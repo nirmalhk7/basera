@@ -2,6 +2,7 @@ import '@testing-library/jest-dom';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeAll, expect, it, vi } from 'vitest';
 import type { AreaSelection, GeoPosition } from '@/types/research';
+import { isValidAreaGeometry } from '@/utils/researchGeometry';
 
 let ResearchMap: typeof import('@/components/research/ResearchMap').ResearchMap;
 beforeAll(async () => {
@@ -13,6 +14,22 @@ beforeAll(async () => {
   } finally {
     Reflect.deleteProperty(svgPrototype, 'createSVGRect');
   }
+});
+
+it('records distinct positions when points immediately follow keyboard pans', () => {
+  const points: GeoPosition[] = [];
+  const { container } = render(<ResearchMap area={area} features={[]} selectedFeatureId={null}
+    isEditingBoundary isSavingBoundary={false} draftBoundary={[]} showDraftPreview
+    onSelectFeature={vi.fn()} onBoundaryPoint={point => points.push(point)} onUndoBoundaryPoint={vi.fn()}
+    onShowDraftPreviewChange={vi.fn()} onFinishBoundary={vi.fn()} onCancelBoundary={vi.fn()} />);
+  const map = container.querySelector('.leaflet-container')!;
+  const add = screen.getByRole('button', {name:'Add point at map center'});
+  for (const key of ['ArrowLeft', 'ArrowDown', 'ArrowRight']) {
+    fireEvent.keyDown(map, {key});
+    fireEvent.click(add);
+  }
+  expect(points).toHaveLength(3);
+  expect(isValidAreaGeometry({type:'Polygon', coordinates:[[...points, points[0]]]})).toBe(true);
 });
 
 const area: AreaSelection = {
@@ -65,6 +82,9 @@ it('renders marker, line and closed polygon previews independently of the confir
   expect(markers()).toHaveLength(3);
   expect(shape()).toHaveAttribute('fill', '#fbbf24');
   expect(finish).toBeEnabled();
+  rerender(<ResearchMap {...props} showDraftPreview draftBoundary={[[73.7,18.5],[73.8,18.5],[73.9,18.5]]} />);
+  expect(finish).toBeDisabled();
+  rerender(map(3));
   fireEvent.click(preview);
   expect(props.onShowDraftPreviewChange).toHaveBeenCalledWith(false);
 

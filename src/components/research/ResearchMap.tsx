@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { AreaSelection, GeoPosition, ResearchFeature } from '@/types/research';
+import { isValidAreaGeometry } from '@/utils/researchGeometry';
+import { useBoundaryKeyboardPan } from './useBoundaryKeyboardPan';
 
 interface ResearchMapProps {
   area: AreaSelection | null;
@@ -127,6 +129,8 @@ export function ResearchMap({
     };
   }, [isEditingBoundary, onBoundaryPoint]);
 
+  useBoundaryKeyboardPan(mapRef, isEditingBoundary);
+
   useEffect(() => {
     const map = mapRef.current;
     const boundaryLayer = boundaryLayerRef.current;
@@ -222,7 +226,7 @@ export function ResearchMap({
           </label>
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" disabled={isSavingBoundary} onClick={() => { const center = mapRef.current?.getCenter(); if (center) onBoundaryPoint([center.lng, center.lat]); }} className="rounded-md border border-white/15 px-3 py-2 text-xs font-semibold text-slate-200 enabled:hover:bg-white/5 disabled:opacity-40">Add point at map center</button>
-            <button type="button" onClick={onFinishBoundary} disabled={draftBoundary.length < 3 || isSavingBoundary} className="rounded-md bg-amber-300 px-3 py-2 text-xs font-bold text-slate-950 disabled:cursor-not-allowed disabled:opacity-40">Finish boundary</button>
+            <button type="button" onClick={onFinishBoundary} disabled={draftBoundary.length < 3 || !isValidAreaGeometry({ type: 'Polygon', coordinates: [[...draftBoundary, draftBoundary[0]]] }) || isSavingBoundary} className="rounded-md bg-amber-300 px-3 py-2 text-xs font-bold text-slate-950 disabled:cursor-not-allowed disabled:opacity-40">Finish boundary</button>
             <button type="button" onClick={onUndoBoundaryPoint} disabled={draftBoundary.length === 0 || isSavingBoundary} className="rounded-md border border-white/15 px-3 py-2 text-xs font-semibold text-slate-200 enabled:hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-40">Undo last point</button>
             <button type="button" onClick={onCancelBoundary} className="rounded-md border border-white/15 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/5">Cancel</button>
           </div>
