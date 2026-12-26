@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
+import { drawRefinementAtCenter } from './refinement-smoke-helper.mjs';
 
 const port = 3196;
 const origin = `http://127.0.0.1:${port}`;
@@ -165,15 +166,7 @@ try {
       const storageBeforeRefine = await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length, writes: window.__storageWrites }));
       await page.getByRole('button', { name: 'Refine returned evidence' }).click();
       await map.scrollIntoViewIfNeeded();
-      if (viewport.width <= 390) {
-        const box = await map.boundingBox();
-        await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.72);
-        await page.mouse.down();
-        await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.9, { steps: 5 });
-        await page.mouse.up();
-      }
-      const bounds = await boundary.boundingBox();
-      for (const [x, y] of [[0.65,0.72],[0.8,0.72],[0.8,0.86]]) await page.mouse.click(bounds.x + bounds.width * x, bounds.y + bounds.height * y);
+      await drawRefinementAtCenter(page, map, boundary);
       assert.equal(await page.getByRole('button', { name: 'Confirm refinement' }).isEnabled(), true);
       await page.getByRole('button', { name: 'Confirm refinement' }).click();
       await page.getByText(/Filtered already-returned parent records only/).waitFor();

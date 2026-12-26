@@ -129,6 +129,7 @@
 
 @media print {
   .shortlist-page, .shortlist-page * { color: #000 !important; background: #fff !important; border-color: #777 !important; }
-  .shortlist-page section { break-inside: avoid; }
+  .shortlist-page section { break-inside: auto; }
+  .shortlist-page fieldset, .shortlist-page label { break-inside: auto; }
   .shortlist-page textarea { display: none; }
 }
