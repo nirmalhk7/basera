@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { AreaSelection, GeoPosition, ResearchFeature } from '@/types/research';
+import { BoundaryEditor } from './BoundaryEditor';
+import { useBoundaryKeyboardPan } from './useBoundaryKeyboardPan';
 
 interface ResearchMapProps {
   area: AreaSelection | null;
@@ -127,6 +129,8 @@ export function ResearchMap({
     };
   }, [isEditingBoundary, onBoundaryPoint]);
 
+  useBoundaryKeyboardPan(mapRef, isEditingBoundary);
+
   useEffect(() => {
     const map = mapRef.current;
     const boundaryLayer = boundaryLayerRef.current;
@@ -211,19 +215,9 @@ export function ResearchMap({
         </div>
       ) : null}
       {area && isEditingBoundary ? (
-        <div className="pointer-events-auto absolute inset-x-0 top-0 m-5 max-w-sm rounded-xl border border-amber-300/30 bg-slate-950/90 p-4 shadow-2xl backdrop-blur">
-          <p className="text-sm font-semibold text-amber-100">Edit boundary</p>
-          <p className="mt-1 text-xs leading-5 text-slate-300">Click the map to add points. The boundary closes automatically once you add three points.</p>
-          <label className="mt-3 flex w-fit cursor-pointer items-center gap-2 text-xs font-semibold text-slate-200">
-            <input type="checkbox" checked={showDraftPreview} onChange={(event) => onShowDraftPreviewChange(event.target.checked)} className="accent-amber-300" />
-            Show draft preview
-          </label>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" onClick={onFinishBoundary} disabled={draftBoundary.length < 3 || isSavingBoundary} className="rounded-md bg-amber-300 px-3 py-2 text-xs font-bold text-slate-950 disabled:cursor-not-allowed disabled:opacity-40">Finish boundary</button>
-            <button type="button" onClick={onUndoBoundaryPoint} disabled={draftBoundary.length === 0 || isSavingBoundary} className="rounded-md border border-white/15 px-3 py-2 text-xs font-semibold text-slate-200 enabled:hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-40">Undo last point</button>
-            <button type="button" onClick={onCancelBoundary} className="rounded-md border border-white/15 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/5">Cancel</button>
-          </div>
-        </div>
+        <BoundaryEditor mapRef={mapRef} draftBoundary={draftBoundary} showDraftPreview={showDraftPreview}
+          isSavingBoundary={isSavingBoundary} onBoundaryPoint={onBoundaryPoint} onShowDraftPreviewChange={onShowDraftPreviewChange}
+          onFinishBoundary={onFinishBoundary} onUndoBoundaryPoint={onUndoBoundaryPoint} onCancelBoundary={onCancelBoundary} />
       ) : null}
       {area && !isEditingBoundary ? (
         <div className="pointer-events-none absolute bottom-0 left-0 m-5 max-w-xs rounded-lg border border-cyan-300/20 bg-slate-950/85 px-3 py-2 shadow-xl backdrop-blur">
