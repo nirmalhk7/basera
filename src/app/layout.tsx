@@ -1,11 +1,4 @@
-import type { Metadata } from "next";
 import "./globals.css";
-
-export const metadata: Metadata = {
-  title: "Basera | Area Intelligence for India",
-  description:
-    "Source-attributed Current and Future evidence for one selected Indian area.",
-};
 
 export default function RootLayout({
   children,

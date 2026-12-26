@@ -126,3 +126,10 @@
   filter: contrast(1.28) brightness(1.15) saturate(1.45) hue-rotate(-10deg) !important;
 }
 
+
+@media print {
+  .shortlist-page, .shortlist-page * { color: #000 !important; background: #fff !important; border-color: #777 !important; }
+  .shortlist-page section { break-inside: auto; }
+  .shortlist-page fieldset, .shortlist-page label { break-inside: auto; }
+  .shortlist-page textarea { display: none; }
+}

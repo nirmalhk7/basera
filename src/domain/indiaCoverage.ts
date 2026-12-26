@@ -28,7 +28,7 @@ export const nationalRera = {
 };
 export const nationalLand = {
   name: 'Digital India Land Records Modernization Programme', issuer: 'Department of Land Resources',
-  href: 'https://dolr.gov.in/en/document-category/program-dilrmp/',
+  href: 'https://www.dolr.gov.in/offerings/schemes-and-services/details/dilrmp-UTMwMTMtQWa',
 };
 
 const coverage: Partial<Record<Jurisdiction, Coverage>> = {

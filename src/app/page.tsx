@@ -1,12 +1,19 @@
-import React from 'react';
-import MapContainerWrapper from '../components/MapContainerWrapper';
+import { ResearchWorkspace } from '@/components/research/ResearchWorkspace';
+import { publicPage, siteName, siteOrigin } from './seo';
 
-export const metadata = {
-  title: 'Basera | Area Intelligence for India',
-  description:
-    'Research current and future infrastructure, planning, civic, and environmental evidence within a selected area in India.'
-};
+export const metadata = publicPage(
+  '/',
+  'Basera | India Infrastructure and Planning Map',
+  'Research present and future infrastructure, planning, civic and environmental evidence for a selected area in India. Follow sources and check their coverage.',
+);
 
 export default function HomePage() {
-  return <MapContainerWrapper />;
+  const website = { '@context': 'https://schema.org', '@type': 'WebSite', name: siteName, url: `${siteOrigin}/` };
+
+  return (
+    <>
+      <script type="application/ld+json">{JSON.stringify(website)}</script>
+      <ResearchWorkspace />
+    </>
+  );
 }

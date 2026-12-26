@@ -1,15 +1,19 @@
-import type { Metadata } from 'next';
+import { publicPage } from '@/app/seo';
 import Link from 'next/link';
 import { IndiaCoveragePicker } from '@/components/buyer/IndiaCoveragePicker';
 import { planCities } from '@/domain/planArea.mjs';
 import { sourceReviewDate } from '@/domain/puneBuyerPilot';
 
-export const metadata: Metadata = { title: 'City plans and property checks across India | Basera' };
+export const metadata = publicPage(
+  '/city-plans',
+  'City Plans and Property Checks in India | Basera',
+  'Find official planning document pilots and choose state-specific starting points for apartment or land checks across India.',
+);
 
 export default function CityPlansPage() {
   return <main className="h-dvh overflow-y-auto bg-slate-950 text-slate-50">
     <div className="mx-auto max-w-5xl space-y-6 px-5 py-8 sm:px-8 sm:py-12">
-      <Link href="/" className="text-sm text-cyan-300 underline underline-offset-4">Back to the area research map</Link>
+      <Link href="/" prefetch={false} className="text-sm text-cyan-300 underline underline-offset-4">Back to the area research map</Link>
       <header>
         <p className="text-sm font-medium text-cyan-300">India · All states and union territories</p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">City plans and remote property checks</h1>
@@ -23,6 +27,10 @@ export default function CityPlansPage() {
             <span className="mt-1 block text-sm text-slate-300">{collection}</span>
           </Link>
         ))}
+        <Link href="/city-plans/pune" className="rounded-xl border border-slate-700 bg-slate-900/75 p-4 hover:border-cyan-300">
+          <span className="font-semibold text-cyan-300 underline underline-offset-4">Pune</span>
+          <span className="mt-1 block text-sm text-slate-300">Metropolitan planning guide</span>
+        </Link>
       </nav>
       <IndiaCoveragePicker />
     </div>

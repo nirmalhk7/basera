@@ -40,7 +40,12 @@ Points must be inside the selected boundary. Lines and polygons that cross it ar
 - Search and confirm Indian area boundaries with Nominatim attribution.
 - Query 13 capped Current OpenStreetMap layers using a compact area identity.
 - Keep source failures, unavailable layers, partial coverage, and successful empty results distinct.
-- Inspect attributable map evidence without storing a permanent area profile.
+- Browse and filter returned layer features by name, layer, or source, then inspect their provenance without storing a permanent area profile. Coverage can be incomplete; consult each layer’s status.
+- Point-only search results can be located and used to draw a temporary in-tab boundary. It expires after 15 minutes and does not query sources; layers are unavailable for that temporary boundary.
+- Download a browser-created JSON source and coverage summary. It distinguishes successful-empty, capped, failed and unavailable results, labels observation freshness, and includes checked BMRCL citation metadata when applicable. It excludes feature text, attributes, and geometry.
+- For layers already returned for a parent boundary, draw a strictly contained temporary refinement. Basera filters mappable returned features locally using the same point and intersection policy; it makes no new query and parent coverage and caps continue to apply. Non-spatial and unverified-geometry records are excluded. The refinement expires after 15 minutes.
+- In Future mode, an explicitly confirmed Bengaluru city area can request BMRCL Phase 3 document context. Records stay off map and do not establish parcel fit; coverage remains partial. Bounded document batches can be navigated in the panel.
+- Locate selected mappable evidence without another request, inspect the layer and geometry legend, recenter the map and use the metric scale, or draw temporary approximate distance and area measurements. Measurements use a spherical Earth approximation and are not surveys or confirmed boundaries.
 
 ## 🛠️ Tech Stack
 
@@ -123,3 +128,7 @@ node scripts/smoke-planning-documents.mjs fixture
 node scripts/smoke-planning-documents.mjs live 3195 delhi
 node scripts/smoke-planning-documents.mjs outage 3195 hyderabad
 ```
+
+### Two-flat handoff
+
+From the Pune guide, open **Compare two flats**. Enter listing claims and manually transcribed details from the exact MahaRERA record for each phase. Enter the same named station, operator, source URL, source date and check date to compare a transit claim. The page labels incomplete, conflicting and older-than-180-day transit evidence; it does not verify a URL, distance, station access, title, permit or payee. Use each clear button to reset one flat, or print the displayed handoff. Entries remain in page memory and are not sent or saved; printing may retain a copy in the destination chosen by the user.

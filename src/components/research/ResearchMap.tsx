@@ -4,15 +4,23 @@ import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { AreaSelection, GeoPosition, ResearchFeature } from '@/types/research';
+import { RESEARCH_LAYERS } from '@/config/researchLayers';
+import { formatDistance, measureArea, measureDistance, validMeasurementArea } from '@/utils/measurements';
 import { BoundaryEditor } from './BoundaryEditor';
 import { useBoundaryKeyboardPan } from './useBoundaryKeyboardPan';
 
 interface ResearchMapProps {
   area: AreaSelection | null;
+  location?: { coordinates: GeoPosition } | null;
+  queryFailure?: string | null;
+  locateRequest?: { feature: ResearchFeature; sequence: number } | null;
   features: readonly ResearchFeature[];
   selectedFeatureId: string | null;
+  selectedFeatureLayerId?: ResearchFeature['layerId'] | null;
   onSelectFeature: (feature: ResearchFeature) => void;
   isEditingBoundary: boolean;
+  isRefining?: boolean;
+  isFreeDraw?: boolean;
   draftBoundary: readonly GeoPosition[];
   showDraftPreview: boolean;
   isSavingBoundary: boolean;
@@ -54,16 +62,22 @@ function featureStyle(feature: ResearchFeature, selected: boolean): L.PathOption
     opacity: 0.95,
     fillColor: color,
     fillOpacity: selected ? 0.34 : 0.16,
-    dashArray: feature.status === 'proposed' || feature.status === 'consultation' || feature.development?.stage === 'rule-potential' ? '7 5' : undefined
+    dashArray: feature.containment === 'intersects' ? '2 5' : feature.confidence.geography === 'approximate' ? '7 4' : feature.status === 'proposed' || feature.status === 'consultation' || feature.development?.stage === 'rule-potential' ? '7 5' : undefined
   };
 }
 
 export function ResearchMap({
   area,
+  location,
+  queryFailure,
+  locateRequest,
   features,
   selectedFeatureId,
+  selectedFeatureLayerId,
   onSelectFeature,
   isEditingBoundary,
+  isRefining,
+  isFreeDraw,
   draftBoundary,
   showDraftPreview,
   isSavingBoundary,
@@ -78,6 +92,9 @@ export function ResearchMap({
   const boundaryLayerRef = useRef<L.FeatureGroup | null>(null);
   const draftLayerRef = useRef<L.FeatureGroup | null>(null);
   const researchLayerRef = useRef<L.FeatureGroup | null>(null);
+  const measurementLayerRef = useRef<L.FeatureGroup | null>(null);
+  const [measurementMode, setMeasurementMode] = useState<'distance' | 'area' | null>(null);
+  const [measurementPoints, setMeasurementPoints] = useState<readonly GeoPosition[]>([]);
   const [tilesFailed, setTilesFailed] = useState(false);
 
   useEffect(() => {
@@ -92,6 +109,7 @@ export function ResearchMap({
       zoomControl: false
     });
     L.control.zoom({ position: 'bottomright' }).addTo(map);
+    L.control.scale({ position: 'bottomright', imperial: false }).addTo(map);
     const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       maxZoom: 19,
@@ -106,6 +124,7 @@ export function ResearchMap({
     boundaryLayerRef.current = L.featureGroup().addTo(map);
     researchLayerRef.current = L.featureGroup().addTo(map);
     draftLayerRef.current = L.featureGroup().addTo(map);
+    measurementLayerRef.current = L.featureGroup().addTo(map);
     mapRef.current = map;
 
     return () => {
@@ -114,6 +133,7 @@ export function ResearchMap({
       boundaryLayerRef.current = null;
       researchLayerRef.current = null;
       draftLayerRef.current = null;
+      measurementLayerRef.current = null;
     };
   }, []);
 
@@ -122,12 +142,13 @@ export function ResearchMap({
     if (!map) return;
     const handleMapClick = (event: L.LeafletMouseEvent) => {
       if (isEditingBoundary) onBoundaryPoint([event.latlng.lng, event.latlng.lat]);
+      else if (measurementMode) setMeasurementPoints((points) => points.length < 200 ? [...points, [event.latlng.lng, event.latlng.lat]] : points);
     };
     map.on('click', handleMapClick);
     return () => {
       map.off('click', handleMapClick);
     };
-  }, [isEditingBoundary, onBoundaryPoint]);
+  }, [isEditingBoundary, measurementMode, onBoundaryPoint]);
 
   useBoundaryKeyboardPan(mapRef, isEditingBoundary);
 
@@ -138,7 +159,7 @@ export function ResearchMap({
 
     boundaryLayer.clearLayers();
     if (!area) {
-      map.fitBounds(INDIA_BOUNDS, { padding: [28, 28] });
+      map.fitBounds(INDIA_BOUNDS, { padding: [28, 28], animate: false });
       return;
     }
 
@@ -153,15 +174,29 @@ export function ResearchMap({
     }).addTo(boundaryLayer);
 
     const [west, south, east, north] = area.bbox;
-    map.fitBounds([[south, west], [north, east]], { padding: [36, 36], maxZoom: 12 });
+    map.fitBounds([[south, west], [north, east]], { padding: [36, 36], maxZoom: 12, animate: false });
   }, [area]);
+
+  useEffect(() => {
+    if (!location || !mapRef.current) return;
+    mapRef.current.setView([location.coordinates[1], location.coordinates[0]], 14);
+  }, [location]);
+
+  useEffect(() => {
+    if (!locateRequest?.feature.geometry || !mapRef.current) return;
+    const bounds = L.geoJSON(locateRequest.feature.geometry as unknown as GeoJSON.GeoJsonObject).getBounds();
+    if (bounds.isValid()) {
+      mapRef.current.fitBounds(bounds, { padding: [40, 40], maxZoom: 16, animate: false });
+      containerRef.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [locateRequest]);
 
   useEffect(() => {
     const draftLayer = draftLayerRef.current;
     if (!draftLayer) return;
 
     draftLayer.clearLayers();
-    if (!area || !isEditingBoundary || !showDraftPreview) return;
+    if (!isEditingBoundary || !showDraftPreview) return;
 
     const points = draftBoundary.map(([longitude, latitude]): L.LatLngTuple => [latitude, longitude]);
     const style = { color: '#fbbf24', weight: 3, dashArray: '6 5', interactive: false };
@@ -182,17 +217,31 @@ export function ResearchMap({
   }, [area, draftBoundary, isEditingBoundary, showDraftPreview]);
 
   useEffect(() => {
+    const layer = measurementLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+    if (!measurementMode || isEditingBoundary) return;
+    const points = measurementPoints.map(([lon, lat]): L.LatLngTuple => [lat, lon]);
+    const style = { color: '#f8fafc', weight: 3, dashArray: '4 4', interactive: false };
+    if (measurementMode === 'area' && points.length >= 3) L.polygon(points, { ...style, fillOpacity: 0.12 }).addTo(layer);
+    else if (points.length >= 2) L.polyline(points, style).addTo(layer);
+    points.forEach((point) => L.circleMarker(point, { ...style, radius: 4, fillOpacity: 1 }).addTo(layer));
+  }, [measurementMode, measurementPoints, isEditingBoundary]);
+
+  useEffect(() => {
     const layer = researchLayerRef.current;
     if (!layer) return;
     layer.clearLayers();
 
     features.forEach((feature) => {
       if (!feature.geometry) return;
-      const selected = feature.id === selectedFeatureId;
+      const selected = feature.id === selectedFeatureId && feature.layerId === selectedFeatureLayerId;
       const geoLayer = L.geoJSON(feature.geometry as unknown as GeoJSON.GeoJsonObject, {
+        interactive: !measurementMode && !isEditingBoundary,
         style: () => featureStyle(feature, selected),
         pointToLayer: (_, latLng) => L.circleMarker(latLng, {
           ...featureStyle(feature, selected),
+          interactive: !measurementMode && !isEditingBoundary,
           radius: selected ? 8 : 5,
           fillOpacity: 0.86
         }),
@@ -203,21 +252,52 @@ export function ResearchMap({
       });
       geoLayer.addTo(layer);
     });
-  }, [features, onSelectFeature, selectedFeatureId]);
+  }, [features, onSelectFeature, selectedFeatureId, selectedFeatureLayerId, measurementMode, isEditingBoundary]);
+
+  useEffect(() => {
+    if (!measurementMode) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { setMeasurementMode(null); setMeasurementPoints([]); }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [measurementMode]);
+
+  function recenter() {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!area) {
+      map.fitBounds(INDIA_BOUNDS, { padding: [28, 28], animate: false });
+      return;
+    }
+    const [west, south, east, north] = area.bbox;
+    map.fitBounds([[south, west], [north, east]], { padding: [36, 36], maxZoom: 12, animate: false });
+  }
 
   return (
     <section aria-label="Research map" className="relative h-[480px] overflow-hidden bg-slate-950 lg:h-full lg:min-h-0">
       <div ref={containerRef} className="absolute inset-0 z-0" />
-      {!area ? (
-        <div className="pointer-events-none absolute inset-x-0 top-0 m-5 max-w-sm rounded-xl border border-white/10 bg-slate-950/85 p-4 shadow-2xl backdrop-blur">
+      {!isEditingBoundary && <div className="absolute inset-x-3 top-3 rounded-lg border border-white/20 bg-slate-950/95 p-2 text-xs text-slate-200 shadow-lg">
+        <div className="flex flex-wrap gap-1">
+          {(['distance', 'area'] as const).map((mode) => <button key={mode} type="button" aria-pressed={measurementMode === mode} onClick={() => { setMeasurementMode(measurementMode === mode ? null : mode); setMeasurementPoints([]); }} className="rounded px-2 py-1 capitalize hover:bg-white/10 aria-pressed:bg-cyan-300 aria-pressed:text-slate-950">Measure {mode}</button>)}
+          {measurementMode && <><button type="button" onClick={() => setMeasurementPoints((points) => points.slice(0, -1))} disabled={!measurementPoints.length} className="rounded px-2 py-1 hover:bg-white/10 disabled:opacity-40">Undo point</button><button type="button" onClick={() => setMeasurementPoints([])} className="rounded px-2 py-1 hover:bg-white/10">Clear</button></>}
+          <button type="button" onClick={recenter} className="ml-auto rounded border border-white/20 px-2 py-1 font-semibold hover:bg-white/10">{area ? 'Recenter area' : 'Recenter India'}</button>
+        </div>
+        {features.length > 0 && <details className="mt-1"><summary className="cursor-pointer text-cyan-200">Map legend</summary><p className="mt-1 leading-5">Colours identify layers. Dashed outline: approximate geography; dotted outline: crosses or touches boundary. Proposed or consultation records use a dashed outline. Lists and details give exact labels.</p><ul className="mt-1 flex flex-wrap gap-x-3">{Array.from(new Set(features.map((feature) => feature.layerId))).map((id) => <li key={id} className="flex items-center gap-1"><span aria-hidden="true" className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: layerColors[id] ?? '#22d3ee' }} />{RESEARCH_LAYERS.find((layer) => layer.id === id)?.name ?? id}</li>)}</ul></details>}
+        {measurementMode && <p role="status" className="mt-1 leading-5">{measurementPoints.length} points · {measurementMode === 'distance' ? (measurementPoints.length < 2 ? 'Add at least two points.' : `Approximate distance: ${formatDistance(measureDistance(measurementPoints))}.`) : (measurementPoints.length < 3 ? 'Add at least three points.' : validMeasurementArea(measurementPoints) ? `Approximate area: ${(measureArea(measurementPoints) / 10000).toFixed(2)} ha.` : 'Invalid area sketch. Remove crossing, duplicate or collinear points.')} Not a survey. Escape exits.</p>}
+      </div>}
+      {!area && !isEditingBoundary ? (
+        <div className="pointer-events-none absolute inset-x-0 top-28 m-5 max-w-sm rounded-xl border border-white/10 bg-slate-950/85 p-4 shadow-2xl backdrop-blur">
           <p className="text-sm font-semibold text-slate-100">Select and confirm an area</p>
           <p className="mt-1 text-xs leading-5 text-slate-400">The map will draw only boundaries and research evidence returned for your confirmed scope.</p>
         </div>
       ) : null}
-      {area && isEditingBoundary ? (
+      {isEditingBoundary ? (
         <BoundaryEditor mapRef={mapRef} draftBoundary={draftBoundary} showDraftPreview={showDraftPreview}
           isSavingBoundary={isSavingBoundary} onBoundaryPoint={onBoundaryPoint} onShowDraftPreviewChange={onShowDraftPreviewChange}
-          onFinishBoundary={onFinishBoundary} onUndoBoundaryPoint={onUndoBoundaryPoint} onCancelBoundary={onCancelBoundary} />
+          onFinishBoundary={onFinishBoundary} onUndoBoundaryPoint={onUndoBoundaryPoint} onCancelBoundary={onCancelBoundary}
+          title={isRefining ? 'Refine returned evidence' : 'Edit boundary'} finishLabel={isRefining ? 'Confirm refinement' : isFreeDraw || !area || area.id === 'local:session' ? 'Confirm temporary area' : 'Finish boundary'} />
+
       ) : null}
       {area && !isEditingBoundary ? (
         <div className="pointer-events-none absolute bottom-0 left-0 m-5 max-w-xs rounded-lg border border-cyan-300/20 bg-slate-950/85 px-3 py-2 shadow-xl backdrop-blur">
@@ -225,6 +305,7 @@ export function ResearchMap({
           <p className="mt-1 text-xs text-slate-200">{area.boundary?.sourceType === 'official' ? 'Official' : area.boundary?.sourceType === 'user' ? 'User-drawn' : 'Community'} boundary · {area.boundary?.confidence ?? 'medium'} confidence</p>
         </div>
       ) : null}
+      {queryFailure && <p role="status" className="pointer-events-none absolute bottom-24 left-3 right-3 mx-auto w-fit max-w-lg rounded-lg border border-rose-300/40 bg-slate-950/95 px-3 py-2 text-xs text-rose-100">Latest layer request failed. Any markers shown are from a previous response; retry the selected layers.</p>}
       {tilesFailed && (
         <p role="status" className="pointer-events-none absolute inset-x-3 bottom-28 ml-auto w-fit max-w-[calc(100%-1.5rem)] rounded-lg border border-slate-600 bg-slate-950/95 px-3 py-2 text-sm text-slate-200">
           Some basemap tiles are unavailable. You can still use the research tools.

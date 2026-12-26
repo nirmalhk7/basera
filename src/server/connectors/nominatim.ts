@@ -1,6 +1,6 @@
 import { bboxForGeometry, canonicalAreaGeometry, INDIA_BBOX, isAreaGeometry } from "@/server/geo";
 import { readJsonWithByteLimit } from "@/server/http";
-import { toBoundaryCandidate, type BoundaryProvider } from "@/server/boundaries";
+import { toBoundaryCandidate, type BoundaryProvider, type SearchLocation } from "@/server/boundaries";
 import { TtlCache } from "@/server/ttl-cache";
 import type { AreaSearchResult } from "@/types/research";
 
@@ -19,6 +19,7 @@ let nextDefaultRequestAt = 0;
 
 export type NominatimSearchResponse = {
   areas: AreaSearchResult[];
+  locations: SearchLocation[];
   source: { name: string; url: string; attribution: string };
 };
 
@@ -100,6 +101,17 @@ function normalizeResult(value: unknown): AreaSearchResult | null {
   };
 }
 
+function normalizeLocation(value: unknown): SearchLocation | null {
+  if (!isRecord(value) || isAreaGeometry(value.geojson) || !isRecord(value.address) || value.address.country_code !== 'in') return null;
+  const id = normalizeNominatimAreaIdentifier(value.osm_type, value.osm_id);
+  const displayName = optionalString(value.display_name);
+  const latitude = Number(value.lat);
+  const longitude = Number(value.lon);
+  if (!id || !displayName || !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+      longitude < INDIA_BBOX[0] || longitude > INDIA_BBOX[2] || latitude < INDIA_BBOX[1] || latitude > INDIA_BBOX[3]) return null;
+  return { id: id.id, displayName, coordinates: [longitude, latitude] };
+}
+
 function cacheKey(query: string): string {
   return query.trim().toLocaleLowerCase("en-US");
 }
@@ -150,6 +162,7 @@ async function requestNominatimAreas(query: string, fetcher: typeof fetch, rateL
   const areas = payload.slice(0, MAX_RESULTS).map(normalizeResult).filter((area): area is AreaSearchResult => area !== null);
   return {
     areas,
+    locations: payload.slice(0, MAX_RESULTS).map(normalizeLocation).filter((location): location is SearchLocation => location !== null),
     source: {
       name: "OpenStreetMap Nominatim",
       url: `${nominatimBaseUrl()}/`,
@@ -222,6 +235,10 @@ export function createNominatimBoundaryProvider(fetcher: typeof fetch = fetch): 
       if (!this.metadata.supportedSearchKinds.includes(intent.kind)) return [];
       const response = await searchNominatimAreas(intent.query, fetcher);
       return response.areas.map((area) => toBoundaryCandidate(area, "nominatim", intent.kind, true));
+    },
+    async searchLocations(intent) {
+      if (!this.metadata.supportedSearchKinds.includes(intent.kind)) return [];
+      return (await searchNominatimAreas(intent.query, fetcher)).locations;
     },
     async resolve(id) {
       const area = await resolveNominatimArea(id, fetcher);

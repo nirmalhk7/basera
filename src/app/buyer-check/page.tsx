@@ -1,13 +1,14 @@
-import type { Metadata } from 'next';
+import { publicPage } from '@/app/seo';
 import Link from 'next/link';
 import { BuyerEvidenceCheck } from '@/components/buyer/BuyerEvidenceCheck';
 import { buyerPath, nationalRera, resolveJurisdiction } from '@/domain/indiaCoverage';
 import { sourceReviewDate } from '@/domain/puneBuyerPilot';
 
-export const metadata: Metadata = {
-  title: 'Remote buyer evidence check | Basera',
-  description: 'Compare a new-build listing with details you independently find in the relevant official project registry.',
-};
+export const metadata = publicPage(
+  '/buyer-check',
+  'New-Build Apartment Registry Check in India | Basera',
+  'Compare a new-build apartment listing with public details you find in India’s official project registries. Entries stay in your browser.',
+);
 
 export default async function BuyerCheckPage({ searchParams }: { searchParams: Promise<{ jurisdiction?: string | string[] }> }) {
   const location = resolveJurisdiction((await searchParams).jurisdiction);
@@ -15,7 +16,7 @@ export default async function BuyerCheckPage({ searchParams }: { searchParams: P
     <main className="h-dvh overflow-y-auto bg-slate-950 text-slate-50">
       <div className="mx-auto max-w-5xl px-5 py-8 sm:px-8 sm:py-12">
         <nav aria-label="Buyer navigation" className="flex flex-wrap gap-4 text-sm font-medium text-emerald-300 underline underline-offset-4">
-          <Link href="/">Area research</Link>
+          <Link href="/" prefetch={false}>Area research</Link>
           <Link href="/city-plans">City plans and state selection</Link>
           <Link href={buyerPath('plot', location?.key)}>Plot or land checklist</Link>
         </nav>

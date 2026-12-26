@@ -160,3 +160,13 @@ describe("Nominatim endpoint behavior", () => {
     expect(defaultFetch).toHaveBeenCalledTimes(3);
   });
 });
+
+it('returns point-only Indian search results as locations, never as confirmed boundaries', async () => {
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json([
+    { osm_type: 'node', osm_id: 20, display_name: 'Synthetic place, India', lat: '18.5', lon: '73.8', address: { country_code: 'in' }, geojson: { type: 'Point', coordinates: [73.8, 18.5] } },
+    { osm_type: 'node', osm_id: 21, display_name: 'Outside', lat: '50', lon: '73', address: { country_code: 'in' } },
+  ]));
+  const result = await searchNominatimAreas('Synthetic place', fetcher);
+  expect(result.areas).toEqual([]);
+  expect(result.locations).toEqual([{ id: 'osm:node/20', displayName: 'Synthetic place, India', coordinates: [73.8, 18.5] }]);
+});

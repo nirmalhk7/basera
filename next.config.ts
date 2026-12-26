@@ -7,6 +7,11 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: path.join(__dirname),
   },
+  async headers() {
+    return [
+      { source: '/api/:path*', headers: [{ key: 'X-Robots-Tag', value: 'noindex' }] },
+    ];
+  },
   outputFileTracingRoot: path.join(__dirname),
   outputFileTracingIncludes: {
     '/api/plans/documents': [

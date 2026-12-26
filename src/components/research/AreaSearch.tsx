@@ -1,7 +1,7 @@
 'use client';
 
-import { FormEvent, useState } from 'react';
-import type { SearchKind } from '@/server/boundaries';
+import { FormEvent, useState, useSyncExternalStore } from 'react';
+import type { SearchKind, SearchLocation } from '@/server/boundaries';
 import type { AreaSearchResult } from '@/types/research';
 
 const searchKinds: readonly { value: SearchKind; label: string }[] = [
@@ -24,6 +24,9 @@ export interface AreaSearchSource {
 interface AreaSearchProps {
   results: AreaSearchResult[];
   source: AreaSearchSource | null;
+  locations?: readonly SearchLocation[];
+  onSelectLocation?: (location: SearchLocation) => void;
+  onDrawLocal?: () => void;
   isSearching: boolean;
   error: string | null;
   selectedArea: AreaSearchResult | null;
@@ -36,12 +39,19 @@ interface AreaSearchProps {
   onEditBoundary: () => void;
 }
 
+const subscribeToHydration = () => () => {};
+const clientReady = () => true;
+const serverNotReady = () => false;
+
 function areaMeta(area: AreaSearchResult): string | null {
   return [area.district, area.state].filter(Boolean).join(' · ') || null;
 }
 
 export function AreaSearch({
   results,
+  locations = [],
+  onSelectLocation,
+  onDrawLocal,
   source,
   isSearching,
   error,
@@ -55,6 +65,7 @@ export function AreaSearch({
   onEditBoundary
 }: AreaSearchProps) {
   const [query, setQuery] = useState('');
+  const ready = useSyncExternalStore(subscribeToHydration, clientReady, serverNotReady);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -74,32 +85,35 @@ export function AreaSearch({
         </div>
       </div>
 
-      <form onSubmit={submit} className="grid gap-2">
-        <label className="flex items-center gap-2 text-xs text-slate-400">
-          Search kind
-          <select name="kind" className="rounded-md border border-white/10 bg-slate-950 px-2 py-1.5 text-slate-100 focus:border-cyan-400/70">
-            <option value="">Automatic</option>
-            {searchKinds.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </label>
-        <div className="flex gap-2">
-          <label className="sr-only" htmlFor="area-search-input">Search for an area</label>
-          <input
-            id="area-search-input"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search district, city, or state"
-            className="min-w-0 flex-1 rounded-lg border border-white/10 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition focus:border-cyan-400/70 focus:ring-2 focus:ring-cyan-400/15"
-          />
-          <button
-            type="submit"
-            disabled={isSearching || !query.trim()}
-            className="rounded-lg bg-cyan-400 px-3 py-2 text-sm font-bold text-slate-950 transition hover:bg-cyan-300 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {isSearching ? 'Searching…' : 'Search'}
-          </button>
-        </div>
+      <form onSubmit={submit}>
+        <fieldset disabled={!ready} className="grid gap-2" aria-busy={!ready}>
+          <label className="flex items-center gap-2 text-xs text-slate-400">
+            Search kind
+            <select name="kind" className="rounded-md border border-white/10 bg-slate-950 px-2 py-1.5 text-slate-100 focus:border-cyan-400/70">
+              <option value="">Automatic</option>
+              {searchKinds.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <div className="flex gap-2">
+            <label className="sr-only" htmlFor="area-search-input">Search for an area</label>
+            <input
+              id="area-search-input"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search district, city, or state"
+              className="min-w-0 flex-1 rounded-lg border border-white/10 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition focus:border-cyan-400/70 focus:ring-2 focus:ring-cyan-400/15"
+            />
+            <button
+              type="submit"
+              disabled={isSearching || !query.trim()}
+              className="rounded-lg bg-cyan-400 px-3 py-2 text-sm font-bold text-slate-950 transition hover:bg-cyan-300 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {isSearching ? 'Searching…' : 'Search'}
+            </button>
+          </div>
+        </fieldset>
       </form>
+      {!ready && <p role="status" className="mt-2 text-xs text-slate-400">Loading search controls…</p>}
 
       {error ? <p role="alert" className="mt-3 text-sm text-rose-300">{error}</p> : null}
 
@@ -138,7 +152,9 @@ export function AreaSearch({
         </>
       ) : null}
 
-      {hasSearched && !isSearching && !error && results.length === 0 ? (
+      {locations.length > 0 && <div className="mt-3"><p className="text-xs text-slate-300">Locations without a usable boundary</p><ul className="mt-2 space-y-1">{locations.map((location) => <li key={location.id}><button type="button" onClick={() => onSelectLocation?.(location)} className="w-full rounded bg-white/5 p-2 text-left text-sm text-cyan-100">{location.displayName} · locate on map</button></li>)}</ul>{source && <a href={source.url} className="text-xs text-slate-400">{source.attribution}</a>}</div>}
+      {onDrawLocal && <button type="button" onClick={onDrawLocal} className="mt-3 rounded border border-amber-300/40 px-3 py-2 text-xs font-semibold text-amber-100">Draw a temporary area</button>}
+      {hasSearched && !isSearching && !error && results.length === 0 && locations.length === 0 ? (
         <p className="mt-3 text-sm text-slate-400">No matching areas returned by the search service.</p>
       ) : null}
 
