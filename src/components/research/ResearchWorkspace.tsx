@@ -22,10 +22,11 @@ import { LayerCatalog, type LayerCoverageView } from './LayerCatalog';
 import { DevelopmentEvidenceControls } from './DevelopmentEvidenceControls';
 import { canMapFeature, developmentStages, evidenceForStage, type DevelopmentStage } from '@/domain/neighborhoodEvidence';
 import { validateEditableAreaGeometry } from '@/utils/researchGeometry';
+import { saveBoundary } from './saveBoundary';
 
 const ResearchMap = dynamic(() => import('./ResearchMap').then((module) => module.ResearchMap), {
   ssr: false,
-  loading: () => <div className="min-h-[480px] bg-slate-950" aria-label="Loading research map" />
+  loading: () => <div role="status" className="min-h-[480px] bg-slate-950" aria-label="Loading research map" />
 });
 
 type ModeData<T> = Record<ResearchMode, T>;
@@ -232,20 +233,8 @@ export function ResearchWorkspace() {
     setIsSavingBoundary(true);
     setBoundaryError(null);
     try {
-      const response = await fetch('/api/areas/boundary', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ displayName: confirmedArea.displayName, geometry }),
-        signal: controller.signal,
-      });
-      const payload: unknown = await response.json().catch(() => null);
-      if (!response.ok || !payload || typeof payload !== 'object' || !('area' in payload)) {
-        throw new Error(payload && typeof payload === 'object' && typeof (payload as { error?: unknown }).error === 'string'
-          ? (payload as { error: string }).error
-          : 'Boundary could not be saved.');
-      }
+      const nextArea = await saveBoundary(confirmedArea.displayName, geometry, controller.signal);
       if (controller.signal.aborted) return;
-      const nextArea = (payload as { area: AreaSelection }).area;
       layerAbortRef.current?.abort();
       setConfirmedArea(nextArea);
       setSelectedLayerIds({ current: [], future: [] });

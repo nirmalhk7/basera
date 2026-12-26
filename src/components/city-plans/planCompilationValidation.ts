@@ -21,27 +21,48 @@ function validEvidence(value: unknown): boolean {
   return ['locations','extent','references'].every(key => stringList(value[key]));
 }
 
+function validUrl(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  try { new URL(value); return true; } catch { return false; }
+}
+
+function validDocumentIdentity(value: RecordValue): boolean {
+  return validUrl(value.url) && typeof value.title === 'string' && typeof value.publisher === 'string';
+}
+
+function validDocumentMetadata(value: RecordValue): boolean {
+  return member(value.outcome, outcomes) && member(value.format, formats) && optionalStringList(value.alternateUrls);
+}
+
+function validDocumentEvidence(value: RecordValue): boolean {
+  return Array.isArray(value.evidence) && value.evidence.every(validEvidence);
+}
+
 function validDocument(value: unknown): boolean {
   if (!isRecord(value)) return false;
-  if (typeof value.url !== 'string') return false;
-  if (typeof value.title !== 'string') return false;
-  if (typeof value.publisher !== 'string') return false;
-  if (!member(value.outcome, outcomes) || !member(value.format, formats)) return false;
-  if (!Array.isArray(value.evidence) || !optionalStringList(value.alternateUrls)) return false;
-  if (!optionalStrings(value, ['note','publishedOn','sha256','previousSha256','indexUrl'])) return false;
-  if (!optionalNumbers(value, ['totalPages','inspectedPages'])) return false;
-  try { new URL(value.url); } catch { return false; }
-  return value.evidence.every(validEvidence);
+  return validDocumentIdentity(value) && validDocumentMetadata(value) && validDocumentContent(value);
+}
+
+function validDocumentContent(value: RecordValue): boolean {
+  return validDocumentEvidence(value) && optionalStrings(value, ['note','publishedOn','sha256','previousSha256','indexUrl']) &&
+    optionalNumbers(value, ['totalPages','inspectedPages']);
+}
+
+function validCompilationMetadata(value: RecordValue): boolean {
+  return validBatch(value.batch) && optionalType(value, 'hasMore', 'boolean') && optionalType(value, 'indexChecked', 'boolean');
+}
+
+function validCompilationContent(value: RecordValue): boolean {
+  return typeof value.note === 'string' && Array.isArray(value.documents) && value.documents.every(validDocument);
 }
 
 export function isCompilation(value: unknown): value is PlanCompilation {
   if (!isRecord(value)) return false;
-  if (!member(value.coverage, ['partial','unsupported','failed','unknown'])) return false;
-  if (typeof value.note !== 'string' || !Array.isArray(value.documents)) return false;
-  if (!validBatch(value.batch)) return false;
-  if (!optionalType(value, 'hasMore', 'boolean') || !optionalType(value, 'indexChecked', 'boolean')) return false;
-  if (!optionalType(value, 'discoveredCount', 'number')) return false;
-  return value.documents.every(validDocument);
+  return member(value.coverage, ['partial','unsupported','failed','unknown']) && validCompilationContent(value) && validCompilationOptions(value);
+}
+
+function validCompilationOptions(value: RecordValue): boolean {
+  return validCompilationMetadata(value) && optionalType(value, 'discoveredCount', 'number');
 }
 
 function validBatch(value: unknown): boolean {
