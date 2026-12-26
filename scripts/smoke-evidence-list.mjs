@@ -101,8 +101,7 @@ try {
       await map.scrollIntoViewIfNeeded();
       const freeBox = await map.boundingBox();
       for (const x of [0.25, 0.45, 0.65]) await page.mouse.click(freeBox.x + freeBox.width*x, freeBox.y + freeBox.height*0.84);
-      await page.getByRole('button', { name: 'Confirm temporary area' }).click();
-      await page.getByRole('alert').filter({ hasText: 'Boundary geometry is not acceptable' }).waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Confirm temporary area' }).isDisabled(), true);
       await map.getByRole('button', { name: 'Cancel', exact: true }).click();
       await page.getByText('1 of 1 returned layer features').waitFor();
       assert.equal(await page.getByRole('button', { name: 'Download source summary' }).isEnabled(), true);
@@ -166,6 +165,13 @@ try {
       const storageBeforeRefine = await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length, writes: window.__storageWrites }));
       await page.getByRole('button', { name: 'Refine returned evidence' }).click();
       await map.scrollIntoViewIfNeeded();
+      if (viewport.width <= 390) {
+        const box = await map.boundingBox();
+        await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.72);
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.9, { steps: 5 });
+        await page.mouse.up();
+      }
       const bounds = await boundary.boundingBox();
       for (const [x, y] of [[0.65,0.72],[0.8,0.72],[0.8,0.86]]) await page.mouse.click(bounds.x + bounds.width * x, bounds.y + bounds.height * y);
       assert.equal(await page.getByRole('button', { name: 'Confirm refinement' }).isEnabled(), true);

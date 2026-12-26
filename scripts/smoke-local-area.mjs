@@ -38,8 +38,7 @@ try {
     await map.scrollIntoViewIfNeeded();
     const box = await map.boundingBox();
     for (const [x, y] of [[0.3,0.7],[0.5,0.7],[0.7,0.7]]) await page.mouse.click(box.x + box.width*x, box.y + box.height*y);
-    await page.getByRole('button', { name: 'Confirm temporary area' }).click();
-    await page.getByRole('alert').filter({ hasText: 'Boundary geometry is not acceptable' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Confirm temporary area' }).isDisabled(), true);
     await page.getByRole('button', { name: 'Undo last point' }).click();
     await map.scrollIntoViewIfNeeded();
     const nextBox = await map.boundingBox();
