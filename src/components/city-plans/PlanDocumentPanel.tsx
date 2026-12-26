@@ -1,18 +1,14 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { planCities, resolvePlanArea, type PlanCityKey } from '@/domain/planArea.mjs';
+import { planCities, type PlanCityKey } from '@/domain/planArea.mjs';
 import { FileText, Layers, MapPinOff, ScanLine } from 'lucide-react';
 import type { DocumentFormat, MilestoneStatus, PlanCompilation, PlanningDocument } from '@/domain/planDocuments';
+import { usePlanCompilation } from './usePlanCompilation';
 
 const coverageLabels: Record<PlanCompilation['coverage'], string> = {
   partial: 'Partial coverage', unsupported: 'Coverage unknown', failed: 'Source check failed', unknown: 'Evidence unknown',
 };
-
-function coverageSummary(coverage: PlanCompilation['coverage']): string {
-  return coverage === 'partial' ? 'PDF evidence · unmapped' : coverageLabels[coverage];
-}
 
 const outcomeLabels: Record<PlanningDocument['outcome'], string> = {
   extracted: 'Pages matched', unknown: 'Evidence unknown', unsupported: 'Needs review', failed: 'Source failed',
@@ -29,37 +25,6 @@ const formatLabels: Record<DocumentFormat, string> = {
 };
 
 const linkClass = 'shrink-0 text-xs font-semibold text-cyan-200 underline underline-offset-4 hover:text-white';
-
-function isCompilation(value: unknown): value is PlanCompilation {
-  if (!value || typeof value !== 'object') return false;
-  const data = value as Record<string, unknown>;
-  if (!['partial', 'unsupported', 'failed', 'unknown'].includes(String(data.coverage)) ||
-      typeof data.note !== 'string' || !Array.isArray(data.documents) ||
-      (data.batch !== undefined && (!Number.isInteger(data.batch) || Number(data.batch) < 1)) ||
-      (data.hasMore !== undefined && typeof data.hasMore !== 'boolean') ||
-      (data.discoveredCount !== undefined && typeof data.discoveredCount !== 'number') ||
-      (data.indexChecked !== undefined && typeof data.indexChecked !== 'boolean')) return false;
-  return data.documents.every((document: unknown) => {
-    if (!document || typeof document !== 'object') return false;
-    const item = document as Record<string, unknown>;
-    if (typeof item.url !== 'string' || typeof item.title !== 'string' || typeof item.publisher !== 'string' ||
-        typeof item.outcome !== 'string' || !Object.hasOwn(outcomeLabels, item.outcome) ||
-        typeof item.format !== 'string' || !Object.hasOwn(formatLabels, item.format) || !Array.isArray(item.evidence) ||
-        (item.alternateUrls !== undefined && (!Array.isArray(item.alternateUrls) || !item.alternateUrls.every((url: unknown) => typeof url === 'string'))) ||
-        ['note', 'publishedOn', 'sha256', 'previousSha256', 'indexUrl'].some(key => item[key] !== undefined && typeof item[key] !== 'string') ||
-        ['totalPages', 'inspectedPages'].some(key => item[key] !== undefined && typeof item[key] !== 'number')) return false;
-    try { new URL(item.url); } catch { return false; }
-    return item.evidence.every((entry: unknown) => {
-      if (!entry || typeof entry !== 'object') return false;
-      const evidence = entry as Record<string, unknown>;
-      return Number.isInteger(evidence.page) && typeof evidence.title === 'string' &&
-        typeof evidence.status === 'string' && Object.hasOwn(stageLabels, evidence.status) &&
-        (evidence.dateMention === undefined || typeof evidence.dateMention === 'string') &&
-        (evidence.sheetFormat === undefined || (typeof evidence.sheetFormat === 'string' && Object.hasOwn(formatLabels, evidence.sheetFormat))) &&
-        ['locations', 'extent', 'references'].every(key => Array.isArray(evidence[key]) && (evidence[key] as unknown[]).every(part => typeof part === 'string'));
-    });
-  });
-}
 
 function pageLink(url: string, page: number) {
   const location = new URL(url);
@@ -119,48 +84,7 @@ function DocumentCard({ document }: { document: PlanningDocument }) {
 }
 
 export function PlanDocumentPanel({ city, onCoverage }: { city: PlanCityKey; onCoverage: (coverage: string | null) => void }) {
-  const [area, setArea] = useState<string>(planCities[city].name);
-  const resolvedCity = resolvePlanArea(area);
-  const otherCity = resolvedCity && resolvedCity !== city ? resolvedCity : null;
-  const [submittedArea, setSubmittedArea] = useState('');
-  const [result, setResult] = useState<PlanCompilation | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(false);
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!otherCity) void compile(1);
-  }
-
-  async function compile(batch: number, preserveBatch = false) {
-    if (loading || !area.trim()) return;
-    setLoading(true);
-    setSubmittedArea(area.trim());
-    setError(false);
-    const keepPrevious = !!result && (preserveBatch || area.trim() === submittedArea);
-    if (!keepPrevious) setResult(null);
-    onCoverage('Checking planning documents');
-    try {
-      const params = new URLSearchParams({ area: area.trim(), batch: String(batch) });
-      const response = await fetch(`/api/plans/documents?${params}`, {
-        signal: AbortSignal.timeout(28_000),
-      });
-      if (!response.ok) throw new Error('Compilation unavailable');
-      const compilation: unknown = await response.json();
-      if (!isCompilation(compilation)) throw new Error('Invalid compilation');
-      if (preserveBatch && compilation.coverage === 'failed' && compilation.documents.length === 0) {
-        throw new Error('Requested batch unavailable');
-      }
-      setResult(compilation);
-      onCoverage(coverageSummary(compilation.coverage));
-    } catch {
-      setError(true);
-      onCoverage(keepPrevious && result ? coverageSummary(result.coverage) : coverageLabels.failed);
-    } finally {
-      setLoading(false);
-    }
-  }
-
+  const {area, setArea, otherCity, submittedArea, result, loading, error, submit, compile} = usePlanCompilation(city, onCoverage);
   const extracted = result?.documents.filter(({ outcome }) => outcome === 'extracted').length ?? 0;
   return (
     <section aria-labelledby="planning-document-title" className="border-t border-slate-700 p-3 sm:p-4">
