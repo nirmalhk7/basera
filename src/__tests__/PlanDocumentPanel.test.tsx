@@ -8,6 +8,8 @@ afterEach(() => vi.unstubAllGlobals());
 it.each([
   ['network failure', new TypeError('Connection terminated')],
   ['source failure', new Response(JSON.stringify({ coverage: 'failed', documents: [] }))],
+  ['incomplete successful response', new Response(JSON.stringify({ coverage: 'partial' }))],
+  ['incomplete document', new Response(JSON.stringify({ coverage:'partial', note:'Broken', documents:[{title:'Missing fields'}] }))],
 ])('keeps the previous document batch available after a %s', async (_, failure) => {
   const firstBatch = {
     area: 'Delhi',
