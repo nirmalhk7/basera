@@ -21,8 +21,7 @@ import { EvidencePanel } from './EvidencePanel';
 import { LayerCatalog, type LayerCoverageView } from './LayerCatalog';
 import { DevelopmentEvidenceControls } from './DevelopmentEvidenceControls';
 import { canMapFeature, developmentStages, evidenceForStage, type DevelopmentStage } from '@/domain/neighborhoodEvidence';
-import { validateEditableAreaGeometry } from '@/utils/researchGeometry';
-import { saveBoundary } from './saveBoundary';
+import { prepareBoundary, saveBoundary } from './saveBoundary';
 
 const ResearchMap = dynamic(() => import('./ResearchMap').then((module) => module.ResearchMap), {
   ssr: false,
@@ -216,16 +215,9 @@ export function ResearchWorkspace() {
 
   const finishBoundaryEdit = useCallback(async () => {
     if (!confirmedArea || boundarySaveRef.current) return;
-    if (draftBoundary.length < 3) {
-      setBoundaryError('Add at least three boundary points before finishing.');
-      return;
-    }
-    const geometry = {
-      type: 'Polygon' as const,
-      coordinates: [[...draftBoundary, draftBoundary[0]]],
-    };
-    if (!validateEditableAreaGeometry(geometry).valid) {
-      setBoundaryError('Boundary is invalid. Adjust the points and try again.');
+    const prepared = prepareBoundary(draftBoundary);
+    if (!prepared.valid) {
+      setBoundaryError(prepared.error);
       return;
     }
     const controller = new AbortController();
@@ -233,7 +225,7 @@ export function ResearchWorkspace() {
     setIsSavingBoundary(true);
     setBoundaryError(null);
     try {
-      const nextArea = await saveBoundary(confirmedArea.displayName, geometry, controller.signal);
+      const nextArea = await saveBoundary(confirmedArea.displayName, prepared.geometry, controller.signal);
       if (controller.signal.aborted) return;
       layerAbortRef.current?.abort();
       setConfirmedArea(nextArea);
