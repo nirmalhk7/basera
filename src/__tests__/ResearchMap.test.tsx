@@ -45,6 +45,8 @@ it('renders marker, line and closed polygon previews independently of the confir
   const undo = screen.getByRole('button', { name: 'Undo last point' });
   const finish = screen.getByRole('button', { name: 'Finish boundary' });
   const preview = screen.getByRole('checkbox', { name: 'Show draft preview' });
+  fireEvent.click(screen.getByRole('button', { name: 'Add point at map center' }));
+  expect(props.onBoundaryPoint).toHaveBeenCalledOnce();
   expect(undo).toBeDisabled();
   expect(finish).toBeDisabled();
   expect(preview).toBeChecked();
