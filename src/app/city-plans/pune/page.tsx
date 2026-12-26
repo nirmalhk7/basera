@@ -36,6 +36,7 @@ export default function CityPlansPage() {
         <section aria-labelledby="buyer-path" className="rounded-2xl border border-slate-700 bg-slate-900/75 p-5">
           <h2 id="buyer-path" className="text-lg font-semibold">Choose a property check</h2>
           <p className="mt-2 text-sm leading-relaxed text-slate-300">A plan or neighborhood layer is not a parcel record, title decision, approval, or payment clearance.</p>
+          <Link href="/buyer-check/shortlist" className="mt-3 inline-block text-sm text-cyan-300 underline">Compare two flats</Link>
           <nav aria-label="Property type" className="mt-4 grid gap-3 sm:grid-cols-2">
             <Link href="/buyer-check?jurisdiction=maharashtra" className="rounded-xl border border-slate-600 p-4 hover:border-emerald-300"><span className="block font-semibold text-emerald-300">New-build flat</span><span className="mt-1 block text-sm text-slate-300">Compare the listing with the exact project phase on MahaRERA.</span></Link>
             <Link href="/buyer-check/plot?jurisdiction=maharashtra" className="rounded-xl border border-slate-600 p-4 hover:border-emerald-300"><span className="block font-semibold text-emerald-300">Plot or land</span><span className="mt-1 block text-sm text-slate-300">Identify land records and prepare a lawyer and surveyor handoff.</span></Link>

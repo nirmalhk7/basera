@@ -128,3 +128,7 @@ node scripts/smoke-planning-documents.mjs fixture
 node scripts/smoke-planning-documents.mjs live 3195 delhi
 node scripts/smoke-planning-documents.mjs outage 3195 hyderabad
 ```
+
+### Two-flat handoff
+
+From the Pune guide, open **Compare two flats**. Enter listing claims and manually transcribed details from the exact MahaRERA record for each phase. Enter the same named station, operator, source URL, source date and check date to compare a transit claim. The page labels incomplete, conflicting and older-than-180-day transit evidence; it does not verify a URL, distance, station access, title, permit or payee. Use each clear button to reset one flat, or print the displayed handoff. Entries remain in page memory and are not sent or saved; printing may retain a copy in the destination chosen by the user.
