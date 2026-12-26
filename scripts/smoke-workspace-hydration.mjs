@@ -42,8 +42,15 @@ try {
         assert.equal(await page.evaluate(() => !!document.activeElement?.closest('[inert]')), false, 'Tab entered an inactive workspace');
         assert.deepEqual(earlyControls, [], `Controls accepted input before hydration at ${width}px`);
         assert.equal(privateRequests, 0);
+        for (const region of [page.locator('[aria-label="Research time mode"]'), page.locator('[data-workspace-controls]')]) {
+          await page.waitForFunction(element => getComputedStyle(element).opacity === '0.5', await region.elementHandle());
+        }
+        assert.equal(await page.getByRole('link', { name: 'City plans and property checks' }).isVisible(), true);
         release();
         await page.waitForFunction(() => !document.querySelector('[data-workspace-controls]')?.hasAttribute('inert'));
+        for (const region of [page.locator('[aria-label="Research time mode"]'), page.locator('[data-workspace-controls]')]) {
+          assert.equal(await region.evaluate(element => getComputedStyle(element).opacity), '1');
+        }
         assert.equal(await future.getAttribute('aria-pressed'), 'false');
         assert.equal(await draw.count(), 1);
         await future.focus();

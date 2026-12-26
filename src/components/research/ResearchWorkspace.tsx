@@ -521,7 +521,7 @@ export function ResearchWorkspace() {
           <div><h1 className="text-xl font-semibold tracking-tight text-white">Geospatial research workspace</h1><p className="mt-1 text-sm text-slate-400">Area-bound evidence, returned only by connected sources.</p></div>
           <div className="flex flex-wrap items-center gap-3">
             <Link href="/city-plans" className="text-sm font-medium text-cyan-300 underline underline-offset-4">City plans and property checks</Link>
-            <div inert={!ready} className={`flex rounded-lg border border-white/10 bg-white/[0.03] p-1 ${ready ? "" : "opacity-50"}`} aria-label="Research time mode">
+            <div inert={!ready} className="flex rounded-lg border border-white/10 bg-white/[0.03] p-1 inert:opacity-50" aria-label="Research time mode">
               {(['current', 'future'] as const).map((candidate) => <button key={candidate} type="button" disabled={isEditingBoundary} onClick={() => { setStage(null); chooseMode(candidate); }} aria-pressed={mode === candidate} className={`rounded-md px-3 py-1.5 text-xs font-bold capitalize transition ${mode === candidate ? 'bg-cyan-400 text-slate-950' : 'text-slate-400 hover:text-white'}`}>{candidate}</button>)}
             </div>
           </div>
@@ -529,7 +529,7 @@ export function ResearchWorkspace() {
       </div>
 
       {!ready && <p role="status" className="px-5 py-2 text-sm text-slate-300">Loading workspace controls…</p>}
-      <div data-workspace-controls inert={!ready} aria-busy={!ready} className={`grid min-h-[calc(100vh-105px)] grid-cols-1 lg:h-[calc(100vh-105px)] lg:min-h-0 lg:grid-cols-[300px_minmax(0,1fr)_280px] xl:grid-cols-[340px_minmax(0,1fr)_300px] ${ready ? "" : "opacity-50"}`}>
+      <div data-workspace-controls inert={!ready} aria-busy={!ready} className="grid min-h-[calc(100vh-105px)] grid-cols-1 lg:h-[calc(100vh-105px)] lg:min-h-0 lg:grid-cols-[300px_minmax(0,1fr)_280px] xl:grid-cols-[340px_minmax(0,1fr)_300px] inert:opacity-50">
         <aside className="order-2 border-r border-white/10 bg-slate-900/35 lg:order-1 lg:max-h-[calc(100vh-105px)] lg:overflow-y-auto">
           <AreaSearch locations={locations} onSelectLocation={(location) => { setMapLocation(location); setPendingArea(null); }} onDrawLocal={isEditingBoundary ? undefined : () => { if (mapLocation) setMapLocation({ ...mapLocation }); startBoundaryEdit(); setIsFreeDraw(true); }} results={searchResults} source={searchSource} isSearching={isSearching} error={searchError} selectedArea={pendingArea} confirmedArea={confirmedArea} hasSearched={hasSearched} onSearch={searchAreas} onSelect={setPendingArea} onConfirm={confirmArea} onCancel={() => setPendingArea(null)} onEditBoundary={startBoundaryEdit} />
           {mode === 'future' && confirmedArea && confirmedArea.id !== 'local:session' && resolvePlanArea(confirmedArea.name) === 'bengaluru' && <BengaluruDocuments key={`${confirmedArea.id}:${areaConfirmation}`} onSummary={setPlanSummary} />}
