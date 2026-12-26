@@ -28,10 +28,11 @@ import { refineFeatures, validateRefinement } from '@/domain/refinement';
 import { evidenceExport, observationFreshness } from '@/domain/evidenceExport';
 import { validateEditableAreaGeometry } from '@/utils/researchGeometry';
 import { canMapFeature, developmentStages, evidenceForStage, type DevelopmentStage } from '@/domain/neighborhoodEvidence';
+import { prepareBoundary, saveBoundary } from './saveBoundary';
 
 const ResearchMap = dynamic(() => import('./ResearchMap').then((module) => module.ResearchMap), {
   ssr: false,
-  loading: () => <div className="min-h-[480px] bg-slate-950" aria-label="Loading research map" />
+  loading: () => <div role="status" className="min-h-[480px] bg-slate-950" aria-label="Loading research map" />
 });
 
 type ModeData<T> = Record<ResearchMode, T>;
@@ -257,14 +258,9 @@ export function ResearchWorkspace() {
 
   const finishBoundaryEdit = useCallback(async () => {
     if (boundarySaveRef.current) return;
-    if (draftBoundary.length < 3) {
-      setBoundaryError('Add at least three boundary points before finishing.');
-      return;
-    }
-    const geometry = {
-      type: 'Polygon' as const,
-      coordinates: [[...draftBoundary, draftBoundary[0]]],
-    };
+    const prepared = prepareBoundary(draftBoundary);
+    if (!prepared.valid) { setBoundaryError(prepared.error); return; }
+    const geometry = prepared.geometry;
     if (isRefining && confirmedArea) {
       if (!validateRefinement(geometry, confirmedArea.geometry)) {
         setBoundaryError('The refinement must be valid and strictly inside the parent boundary, including its holes.');
@@ -291,26 +287,16 @@ export function ResearchWorkspace() {
       resetBoundaryEdit();
       return;
     }
+
     const controller = new AbortController();
     boundarySaveRef.current = controller;
     setIsSavingBoundary(true);
     setBoundaryError(null);
     try {
-      const response = await fetch('/api/areas/boundary', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ displayName: confirmedArea.displayName, geometry }),
-        signal: controller.signal,
-      });
-      const payload: unknown = await response.json().catch(() => null);
-      if (!response.ok || !payload || typeof payload !== 'object' || !('area' in payload)) {
-        throw new Error(payload && typeof payload === 'object' && typeof (payload as { error?: unknown }).error === 'string'
-          ? (payload as { error: string }).error
-          : 'Boundary could not be saved.');
-      }
+      const nextArea = await saveBoundary(confirmedArea.displayName, prepared.geometry, controller.signal);
       if (controller.signal.aborted) return;
-      const nextArea = (payload as { area: AreaSelection }).area;
       setRefinement(null); setLocateRequest(null); setPlanSummary({ status: 'unchecked', citations: [] }); setQueryFailure(null);
+
       layerAbortRef.current?.abort();
       setConfirmedArea(nextArea);
       setSelectedLayerIds({ current: [], future: [] });
