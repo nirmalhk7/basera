@@ -22,3 +22,6 @@ describe('transit evidence', () => {
 it('labels matching but old operator evidence stale', () => { expect(assessTransit({ ...blankTransit, claim: 'operating', observed: 'operating', checked: today, published: '2020-01-01', source: 'https://example.org' })).toBe('stale'); });
 
 it('rejects impossible source dates', () => { expect(assessTransit({ ...blankTransit, claim: 'planned', observed: 'planned', checked: today, published: '2020-02-30', source: 'https://example.org' })).toBe('unknown'); });
+
+it('keeps incomplete conflicting entries unknown', () => { expect(assessTransit({ ...blankTransit, claim: 'operating', observed: 'planned', checked: today, published: today })).toBe('unknown'); });
+it('prioritizes a conflict over an old source', () => { expect(assessTransit({ ...blankTransit, claim: 'operating', observed: 'planned', checked: today, published: '2020-01-01', source: 'https://example.org' })).toBe('conflict'); });

@@ -14,11 +14,9 @@ export function assessTransit(value: Readonly<TransitEvidence>): 'unknown' | 'co
   try { const url = new URL(value.source); validUrl = ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password; } catch { /* Incomplete source */ }
   const date = isDate(value.checked) && value.checked <= new Date().toISOString().slice(0, 10);
   const published = isDate(value.published) && value.published <= value.checked;
-  if (!validUrl) return 'unknown';
-  if (!date) return 'unknown';
-  if (!published) return 'unknown';
-  if (value.claim === 'unknown') return 'unknown';
-  if (value.observed === 'unknown') return 'unknown';
+  const hasUsableSource = validUrl && date && published;
+  const hasComparableStatuses = value.claim !== 'unknown' && value.observed !== 'unknown';
+  if (!hasUsableSource || !hasComparableStatuses) return 'unknown';
   if (value.claim !== value.observed) return 'conflict';
   return isTransitStale(value) ? 'stale' : 'reported-match';
 }
