@@ -472,7 +472,7 @@ export function ResearchWorkspace() {
   function downloadSummary() {
     if (!confirmedArea || refinement || confirmedArea.id === 'local:session' || !canExport || loadingLayerIds.length || layerError || queryFailure) return;
     const planning = mode === 'future' && resolvePlanArea(confirmedArea.name) === 'bengaluru' ? planSummary : undefined;
-    const data = evidenceExport(confirmedArea, mode, activeLayers, coverageByMode[mode], activeFeatures, planning);
+    const data = evidenceExport({ area: confirmedArea, mode, layerIds: activeLayers, coverage: coverageByMode[mode], features: activeFeatures, planning });
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
     const anchor = document.createElement('a');
     anchor.href = url;

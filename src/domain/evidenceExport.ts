@@ -12,7 +12,7 @@ export function observationFreshness(coverage: LayerCoverageView | undefined, fe
 }
 
 /** Metadata-only export: no source text, feature attributes, or geometry is republished. */
-export function evidenceExport(area: AreaSelection, mode: ResearchMode, layerIds: readonly LayerId[], coverage: Record<string, LayerCoverageView>, features: readonly ResearchFeature[], planning?: PlanningSummary) {
+export function evidenceExport({ area, mode, layerIds, coverage, features, planning }: { area: AreaSelection; mode: ResearchMode; layerIds: readonly LayerId[]; coverage: Record<string, LayerCoverageView>; features: readonly ResearchFeature[]; planning?: PlanningSummary }) {
   return {
     format: 'basera-source-summary-v1',
     generatedAt: new Date().toISOString(),
