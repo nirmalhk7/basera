@@ -43,8 +43,8 @@ const subscribeToHydration = () => () => {};
 const clientReady = () => true;
 const serverNotReady = () => false;
 
-function areaMeta(area: AreaSearchResult): string | null {
-  return [area.district, area.state].filter(Boolean).join(' · ') || null;
+function areaMeta(area: AreaSearchResult): string {
+  return [area.district, area.state].filter(Boolean).join(' · ');
 }
 
 function SearchLocations({ locations, source, onSelect }: {
@@ -139,7 +139,6 @@ export function AreaSearch({
           <ul aria-label="Area search results" className="mt-3 space-y-1">
             {results.map((area) => {
               const isSelected = selectedArea?.id === area.id;
-              const meta = areaMeta(area);
               return (
                 <li key={area.id}>
                   <button
@@ -153,7 +152,7 @@ export function AreaSearch({
                     }`}
                   >
                     <span className="block text-sm font-medium text-slate-100">{area.displayName}</span>
-                    {meta ? <span className="mt-0.5 block text-xs text-slate-400">{meta}</span> : null}
+                    <span className="mt-0.5 block text-xs text-slate-400 empty:hidden">{areaMeta(area)}</span>
                   </button>
                 </li>
               );

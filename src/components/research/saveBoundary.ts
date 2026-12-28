@@ -5,8 +5,9 @@ import { validateEditableAreaGeometry } from '@/utils/researchGeometry';
 export function prepareBoundary(points: readonly GeoPosition[]) {
   if (points.length < 3) return {valid:false, error:'Add at least three boundary points before finishing.'} as const;
   const geometry = {type:'Polygon' as const, coordinates:[[...points, points[0]]]};
-  if (!validateEditableAreaGeometry(geometry).valid) return {valid:false, error:'Boundary is invalid. Adjust the points and try again.'} as const;
-  return {valid:true, geometry} as const;
+  const validation = validateEditableAreaGeometry(geometry);
+  if (!validation.valid) return {valid:false, error:'Boundary is invalid. Adjust the points and try again.'} as const;
+  return {valid:true, geometry, bbox:validation.bbox} as const;
 }
 
 export async function saveBoundary(displayName: string, geometry: {type: 'Polygon'; coordinates: GeoPosition[][]}, signal: AbortSignal): Promise<AreaSelection> {

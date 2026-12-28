@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { validateRefinement } from '@/domain/refinement';
 import type { AreaSelection, GeoPosition } from '@/types/research';
-import { validateEditableAreaGeometry } from '@/utils/researchGeometry';
 import { prepareBoundary, saveBoundary } from './saveBoundary';
 
 export type BoundaryEditMode = 'edit' | 'draw' | 'refine';
@@ -12,10 +11,8 @@ type BoundaryResult = BoundaryCommit | { error: string };
 
 const userBoundary = { sourceType: 'user', confidence: 'low', editable: true } as const;
 
-function localBoundary({ geometry }: ValidBoundary, parent: AreaSelection | null): BoundaryResult {
-  const validation = validateEditableAreaGeometry(geometry);
-  if (!validation.valid) return { error: `Boundary geometry is not acceptable: ${validation.reason}.` } as const;
-  const geometryData = { geometry, bbox: validation.bbox, boundary: userBoundary };
+function localBoundary({ geometry, bbox }: ValidBoundary, parent: AreaSelection | null): BoundaryResult {
+  const geometryData = { geometry, bbox, boundary: userBoundary };
   if (parent) {
     if (!validateRefinement(geometry, parent.geometry)) {
       return { error: 'The refinement must be valid and strictly inside the parent boundary, including its holes.' } as const;
@@ -28,6 +25,12 @@ function localBoundary({ geometry }: ValidBoundary, parent: AreaSelection | null
     source: { name: 'User-drawn boundary', url: 'https://github.com/nirmalhk7/basera' },
   };
   return { area, kind: 'temporary' } as const;
+}
+
+function draftTarget(mode: BoundaryEditMode, area: AreaSelection | null) {
+  if (mode === 'refine') return { kind: 'local', parent: area } as const;
+  if (mode === 'edit' && area && area.id !== 'local:session') return { kind: 'remote', area } as const;
+  return { kind: 'local', parent: null } as const;
 }
 
 function useBoundarySave() {
@@ -90,9 +93,6 @@ export function useBoundaryDraft(area: AreaSelection | null, onCommit: (result: 
     }
   }, [pending]);
 
-  const parent = mode === 'refine' ? area : null;
-  const remoteArea = mode === 'edit' && area?.id !== 'local:session' ? area : null;
-
   async function finish() {
     if (!mode || pending.current) return;
     const prepared = prepareBoundary(points);
@@ -101,7 +101,8 @@ export function useBoundaryDraft(area: AreaSelection | null, onCommit: (result: 
       return;
     }
     setError(null);
-    const result = remoteArea ? await save(remoteArea, prepared) : localBoundary(prepared, parent);
+    const target = draftTarget(mode, area);
+    const result = target.kind === 'remote' ? await save(target.area, prepared) : localBoundary(prepared, target.parent);
     if (!result) return;
     if ('area' in result) {
       onCommit(result);
