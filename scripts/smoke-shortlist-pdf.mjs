@@ -25,6 +25,13 @@ try {
         const recordName=fixture==='long' ? `Record${index}Start` + 'R'.repeat(137) + `End${index}` : `ShortRecord${index}`;
         await flat.getByRole('group',{name:'Official record you found'}).getByLabel('Registered project or phase name').fill(recordName);
         await flat.getByLabel('Registry lookup').selectOption('record-found');
+        const reference=fixture==='long' ? `Document${index}Start` + 'D'.repeat(155) + `End${index}` : `Document${index}`;
+        await flat.getByLabel('Registry page or filing reference').fill(reference);
+        await flat.getByLabel('Registry date checked').fill(new Date().toISOString().slice(0,10));
+        await flat.getByLabel('Offered flat stage').selectOption(index === 1 ? 'ready' : 'building');
+        await flat.getByLabel('Document coverage').selectOption(index === 1 ? 'same' : 'different');
+        await flat.getByLabel('Phase document reference').fill(reference + '-Phase');
+        await flat.getByLabel('Phase document date checked').fill(new Date().toISOString().slice(0,10));
         await flat.getByLabel('Operator source URL').fill(url);
         await flat.getByLabel('Station claimed in listing').fill(`Station${index}`);
         await flat.getByLabel('Station named by operator').fill(`Station${index}`);
@@ -32,16 +39,19 @@ try {
         await flat.getByLabel('Listing status').selectOption('operating');
         await flat.getByLabel('Operator evidence status').selectOption('planned');
         await flat.getByLabel('Operator source date').fill('2020-01-01');
-        await flat.getByLabel('Date checked').fill(new Date().toISOString().slice(0,10));
+        await flat.getByLabel('Date checked', { exact: true }).fill(new Date().toISOString().slice(0,10));
         const question=`Question${index}Start` + 'Q'.repeat(400) + `End${index}`;
         await flat.getByLabel('Unresolved questions').fill(question);
-        expected.push(name,recordName,url,`Station${index}`,`Operator${index}`,question);
+        expected.push(name,recordName,url,`Station${index}`,`Operator${index}`,question,reference,reference + '-Phase');
       }
       await page.waitForLoadState('networkidle');
       const beforePdf = requests.length;
       const file=`/workspace/scratch/shortlist-${fixture}.pdf`;
       await page.pdf({path:file,format:'A4',printBackground:true});
       const text=execFileSync('pdftotext',['-layout',file,'-'],{encoding:'utf8'}).replace(/\s+/g,'');
+      for (const action of ['What to check before visiting', 'Phase document reported', 'Document scope unresolved', 'Evidence incomplete']) {
+        assert.ok(text.includes(action.replace(/\s+/g, '')), `PDF omitted action: ${action}`);
+      }
       for (const value of expected) assert.ok(text.includes(value.replace(/\s+/g,'')), `PDF omitted ${fixture} field ending ${value.slice(-20)}`);
       assert.equal(requests.length, beforePdf, 'PDF triggered a network request');
       for (const request of requests) for (const value of expected) assert.ok(!decodeURIComponent(request.url).includes(value) && !request.body.includes(value), 'entered value leaked in a request');
