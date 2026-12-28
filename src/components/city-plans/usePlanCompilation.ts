@@ -43,7 +43,7 @@ export function usePlanCompilation(city: PlanCityKey, onCoverage: (coverage: str
     if (!keepPrevious) setResult(null);
     onCoverage('Checking planning documents');
     try {
-      const compilation = await requestCompilation(area.trim(), batch, preserveBatch);
+      const compilation = await requestCompilation(area.trim(), batch, keepPrevious);
       setResult(compilation);
       onCoverage(coverageSummary(compilation.coverage));
     } catch {

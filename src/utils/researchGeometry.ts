@@ -169,9 +169,9 @@ export function validateEditableAreaGeometry(value: unknown): EditableGeometryVa
 }
 
 function isPointOnSegment(point: GeoPosition, start: GeoPosition, end: GeoPosition): boolean {
-  const [pointLongitude, pointLatitude] = point;
-  const [startLongitude, startLatitude] = start;
-  const [endLongitude, endLatitude] = end;
+  const pointLongitude = point[0], pointLatitude = point[1];
+  const startLongitude = start[0], startLatitude = start[1];
+  const endLongitude = end[0], endLatitude = end[1];
   const crossProduct =
     (pointLatitude - startLatitude) * (endLongitude - startLongitude) -
     (pointLongitude - startLongitude) * (endLatitude - startLatitude);
@@ -236,10 +236,16 @@ function isPointStrictlyInsidePolygon(point: GeoPosition, polygon: PolygonGeomet
 }
 
 export function isPointStrictlyInsideAreaGeometry(point: GeoPosition, geometry: AreaGeometry): boolean {
-  if (!isFinitePosition(point) || !isValidAreaGeometry(geometry)) {
-    return false;
-  }
+  return preparePointTest(geometry)(point);
+}
 
+/** Reuse validation only while the geometry is unchanged during a synchronous batch. */
+export function preparePointTest(geometry: AreaGeometry): (point: GeoPosition) => boolean {
+  if (!isValidAreaGeometry(geometry)) return () => false;
+  return (point) => isFinitePosition(point) && containsPoint(geometry, point);
+}
+
+function containsPoint(geometry: AreaGeometry, point: GeoPosition): boolean {
   if (geometry.type === 'Polygon') {
     return isPointStrictlyInsidePolygon(point, geometry);
   }

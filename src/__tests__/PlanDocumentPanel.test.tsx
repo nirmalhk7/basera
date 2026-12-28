@@ -42,3 +42,26 @@ it.each([
     '/api/plans/documents?area=Delhi&batch=2',
   ]);
 });
+
+it('retains citations and coverage when a repeat compilation reports a busy source', async () => {
+  const onCoverage = vi.fn();
+  const previous = {
+    area: 'Delhi', batch: 1, coverage: 'partial', note: 'Initial batch',
+    documents: [{
+      title: 'Synthetic report', url: 'https://example.org/report.pdf', publisher: 'Test authority',
+      outcome: 'extracted', format: 'text-pdf',
+      evidence: [{ title: 'Station', page: 2, status: 'proposed', locations: [], extent: [], references: [] }],
+    }],
+  };
+  const busy = { ...previous, coverage: 'failed', documents: [], note: 'Another document batch is compiling.' };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(previous)).mockResolvedValueOnce(Response.json(busy)));
+  render(<PlanDocumentPanel city="delhi" onCoverage={onCoverage} />);
+  const compile = screen.getByRole('button', { name: 'Compile PDFs' });
+  fireEvent.click(compile);
+  await screen.findByText('Synthetic report');
+  fireEvent.click(compile);
+
+  await screen.findByRole('alert');
+  expect(screen.getByText('PDF p. 2')).toHaveAttribute('href', 'https://example.org/report.pdf#page=2');
+  expect(onCoverage).toHaveBeenLastCalledWith('PDF evidence · unmapped');
+});

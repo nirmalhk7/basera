@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
 import type { SearchLocation } from '@/server/boundaries';
 import type {
   AreaSearchResult,
@@ -30,6 +30,7 @@ import { useWorkspaceSearch } from './useWorkspaceSearch';
 import { useTemporaryScopeExpiry } from './useTemporaryScopeExpiry';
 import { LayerFreshness } from './LayerFreshness';
 import { useAreaLayerCatalog } from './useAreaLayerCatalog';
+import { checkLayerArea } from './areaResponse';
 
 const ResearchMap = dynamic(() => import('./ResearchMap').then((module) => module.ResearchMap), {
   ssr: false,
@@ -82,6 +83,7 @@ export function ResearchWorkspace() {
   const [pendingArea, setPendingArea] = useState<AreaSearchResult | null>(null);
   const [confirmedArea, setConfirmedArea] = useState<AreaSelection | null>(null);
   const [areaConfirmation, setAreaConfirmation] = useState(0);
+  const [resolverRevision, setResolverRevision] = useState(0);
   const [mode, setMode] = useState<ResearchMode>('current');
   const [stage, setStage] = useState<DevelopmentStage | null>(null);
   const [selectedLayerIds, setSelectedLayerIds] = useState<ModeData<readonly LayerId[]>>({ current: [], future: [] });
@@ -173,6 +175,22 @@ export function ResearchWorkspace() {
     setSelectedLayerIds((previous) => ({ ...previous, [mode]: next }));
   }, [researchArea, mode, queryFailure, selectedLayerIds]);
 
+  const adoptLayerBoundary = useEffectEvent((area: AreaSelection) => {
+    if (!confirmedArea || !hasSameBoundary(confirmedArea, area)) {
+      // A resolver can revise the geometry without changing the area ID.
+      layerCacheRef.current.clear();
+      setFeaturesByMode(initialFeatures);
+      setCoverageByMode(initialCoverage);
+      setSelectedFeature(null);
+      setLocateRequest(null);
+      setRefinement(null);
+      setPlanSummary({ status: 'unchecked', citations: [] });
+      clearCatalog();
+      setResolverRevision((value) => value + 1);
+      setConfirmedArea(area);
+    }
+  });
+
   useEffect(() => {
     const layerIds = selectedLayerIds[mode];
     if (!confirmedAreaId || layerIds.length === 0) {
@@ -207,22 +225,12 @@ export function ResearchWorkspace() {
         if (!response.ok) throw new Error(await layerRequestError(response));
         const payload = await response.json() as LayerQueryResponse;
         if (controller.signal.aborted) return;
-        setLayerError(null);
-        setQueryFailure(null);
-        if (confirmedArea && !hasSameBoundary(confirmedArea, payload.area)) {
-          setPlanSummary({ status: 'unchecked', citations: [] });
-          setRefinement(null);
-          setLocateRequest(null);
-          setSelectedFeature(null);
-          layerCacheRef.current.clear();
-          setFeaturesByMode(initialFeatures);
-          setCoverageByMode(initialCoverage);
-          clearCatalog();
-          setAreaConfirmation((value) => value + 1);
-        }
-        setConfirmedArea((previous) => previous && hasSameBoundary(previous, payload.area) ? previous : payload.area);
+        checkLayerArea(payload, request);
         const features = payload.layers.flatMap((layer) => layer.features);
         const coverage = coverageViews(payload.layers);
+        setLayerError(null);
+        setQueryFailure(null);
+        adoptLayerBoundary(payload.area);
         if (payload.layers.every(({ coverage: layerCoverage }) => !layerCoverage.retryable)) {
           if (layerCacheRef.current.size >= 20 && !layerCacheRef.current.has(cacheKey)) {
             const oldest = layerCacheRef.current.keys().next().value;
@@ -244,7 +252,7 @@ export function ResearchWorkspace() {
     })();
 
     return () => controller.abort();
-  }, [areaConfirmation, confirmedArea, confirmedAreaId, mode, selectedLayerIds, queryRevision, clearCatalog]);
+  }, [areaConfirmation, confirmedAreaId, mode, selectedLayerIds, queryRevision]);
 
   useTemporaryScopeExpiry(confirmedArea?.id === 'local:session' ? confirmedArea : null, () => {
     setConfirmedArea(null);
@@ -340,7 +348,7 @@ export function ResearchWorkspace() {
       <div data-workspace-controls inert={!ready} aria-busy={!ready} className="grid min-h-[calc(100vh-105px)] grid-cols-1 lg:h-[calc(100vh-105px)] lg:min-h-0 lg:grid-cols-[300px_minmax(0,1fr)_280px] xl:grid-cols-[340px_minmax(0,1fr)_300px] inert:opacity-50">
         <aside className="order-2 border-r border-white/10 bg-slate-900/35 lg:order-1 lg:max-h-[calc(100vh-105px)] lg:overflow-y-auto">
           <AreaSearch locations={locations} onSelectLocation={(location) => { setMapLocation(location); setPendingArea(null); }} onDrawLocal={isEditingBoundary ? undefined : () => { if (mapLocation) setMapLocation({ ...mapLocation }); draft.start('draw'); }} results={searchResults} source={searchSource} isSearching={isSearching} error={searchError} selectedArea={pendingArea} confirmedArea={confirmedArea} hasSearched={hasSearched} onSearch={(query, kind) => { setPendingArea(null); void searchAreas(query, kind); }} onSelect={setPendingArea} onConfirm={confirmArea} onCancel={() => setPendingArea(null)} onEditBoundary={() => draft.start('edit')} />
-          {bengaluruFuture && <BengaluruDocuments key={`${confirmedAreaId}:${areaConfirmation}`} onSummary={setPlanSummary} />}
+          {bengaluruFuture && <BengaluruDocuments key={`${confirmedAreaId}:${areaConfirmation}:${resolverRevision}`} onSummary={setPlanSummary} />}
           <DevelopmentEvidenceControls stage={stage} onStage={chooseStage} onMap={stageEvidence?.onMap ?? []} offMap={stageEvidence?.offMap ?? []} onSelect={inspectStageRecord} confirmed={!!confirmedArea} />
           {researchArea && <div className="px-5 py-3"><button type="button" onClick={downloadSummary} disabled={!canDownload} className="rounded-md border border-cyan-300/30 px-3 py-2 text-xs font-semibold text-cyan-100 disabled:opacity-40">Download source summary</button><p className="mt-1 text-xs text-slate-400">JSON contains source links and coverage, not feature text or geometry. Created in this tab.</p></div>}
           {canRefine && <div className="px-5 pb-3">{refinement ? <><p className="text-xs leading-5 text-amber-200">Filtered already-returned parent records only. Parent coverage and caps still apply; no new query. Records without geometry are excluded. Expires in 15 minutes.</p><button type="button" className="mt-2 text-xs text-cyan-200 underline" onClick={() => { setRefinement(null); setSelectedFeature(null); setLocateRequest(null); }}>Return to parent area</button></> : <button type="button" onClick={() => { draft.start('refine'); }} className="rounded border border-amber-300/40 px-3 py-2 text-xs font-semibold text-amber-100">Refine returned evidence</button>}</div>}

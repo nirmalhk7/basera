@@ -315,6 +315,35 @@ describe("Overpass connector", () => {
     ]);
   });
 
+  it("keeps holes, crossing ways and source details distinct across boundary queries", async () => {
+    const withHole: AreaSelection = {
+      ...area,
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          [[77, 28], [78, 28], [78, 29], [77, 29], [77, 28]],
+          [[77.4, 28.4], [77.6, 28.4], [77.6, 28.6], [77.4, 28.6], [77.4, 28.4]],
+        ],
+      },
+    };
+    const fetcher = async () => Response.json({
+      elements: [
+        { type: "node", id: 1, lon: 77.5, lat: 28.5 },
+        { type: "way", id: 2, geometry: [{ lon: 77.2, lat: 28.5 }, { lon: 77.8, lat: 28.5 }] },
+        { type: "node", id: 3, lon: 77.4, lat: 28.5 },
+      ],
+    });
+
+    const first = await queryOverpassLayer(withHole, "roads", fetcher);
+    expect(first.features).toMatchObject([{
+      id: "osm:way/2",
+      containment: "intersects",
+      source: { url: "https://www.openstreetmap.org/way/2", sourceType: "community" },
+    }]);
+    const second = await queryOverpassLayer(area, "roads", fetcher);
+    expect(second.features.map((feature) => feature.containment)).toEqual(["inside", "inside", "inside"]);
+  });
+
   it("marks an exact configured output cap as truncated", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
       elements: Array.from({ length: 1_000 }, (_, index) => ({
