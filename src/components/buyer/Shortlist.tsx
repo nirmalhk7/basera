@@ -1,37 +1,16 @@
 'use client';
 
 import { useState } from 'react';
-import { blankProject, compareBuyerEvidence, fields, MAHARERA_PORTAL, type LookupStatus, type ProjectDetails } from '@/domain/buyerEvidence';
+import { blankProject, compareBuyerEvidence, fields, MAHARERA_PORTAL, type LookupStatus } from '@/domain/buyerEvidence';
 import {
-  assessTransit, blankPhaseEvidence, blankTransit, isTransitStale, phaseAction, phaseMatches,
+  assessTransit, blankPhaseEvidence, isTransitStale, phaseAction, phaseMatches,
   puneTransitSources, registryAction, stages, transitActions, type PhaseEvidence, type TransitEvidence,
 } from '@/domain/shortlist';
 import { PreVisitSummary } from './PreVisitSummary';
+import { OfferRevision } from './OfferRevision';
+import { blankFlat, lookupLabels, startOfferRevision, updateRevisedOffer, type Flat, type Parcel, type Registry, type Transit } from '@/domain/shortlistOffer';
 import { ShortlistField, ShortlistNotes, ShortlistSelect } from './ShortlistField';
 
-type Registry = {
-  claim: ProjectDetails;
-  record: ProjectDetails;
-  lookup: LookupStatus;
-  reference: string;
-  checked: string;
-};
-type Transit = { station: string; proximity: string; operatorStation: string; operator: string; evidence: TransitEvidence };
-type Flat = { registry: Registry; phase: PhaseEvidence; transit: Transit; question: string };
-
-const blank = (): Flat => ({
-  registry: { claim: { ...blankProject }, record: { ...blankProject }, lookup: 'not-checked', reference: '', checked: '' },
-  phase: { ...blankPhaseEvidence },
-  transit: { station: '', proximity: '', operatorStation: '', operator: '', evidence: { ...blankTransit } },
-  question: '',
-});
-
-const lookupLabels: Record<LookupStatus, string> = {
-  'not-checked': 'Not checked',
-  'record-found': 'Record opened',
-  'not-found': 'Not found',
-  'portal-unavailable': 'Portal unavailable',
-};
 const transitStates = { unknown: 'Unknown', operating: 'Operating', planned: 'Planned' } as const;
 const stationFields = [
   ['station', 'Station claimed in listing'],
@@ -110,20 +89,59 @@ function TransitFields({ value, update }: { value: Transit; update: (value: Tran
   </fieldset>;
 }
 
-function Card({ label, value, change }: { label: string; value: Flat; change: (next: Flat) => void }) {
+function ParcelFields({ value, update }: { value: Parcel; update: (value: Parcel) => void }) {
+  const hasEntries = Boolean(value.reference || value.source || value.checked);
+  return <fieldset className={hasEntries ? 'mt-5 print:mt-3' : 'mt-5 print:hidden'}>
+    <legend className="font-semibold">Parcel evidence (optional)</legend>
+    <p className="mt-2 text-xs leading-5 text-slate-400">Use the survey or subdivision reference and record the planning source you checked. Ask the planning authority to confirm which documents apply to this parcel.</p>
+    <ShortlistField label="Parcel survey or subdivision reference" value={value.reference} update={(reference) => update({ ...value, reference })} />
+    <ShortlistField label="Parcel planning source reference" value={value.source} maxLength={500} update={(source) => update({ ...value, source })} />
+    <ShortlistField label="Parcel date checked" type="date" value={value.checked} update={(checked) => update({ ...value, checked })} />
+  </fieldset>;
+}
+
+function Card({ label, value, change, onClear, onSaveOffer }: {
+  label: string; value: Flat; change: (next: Flat) => void; onClear: () => void; onSaveOffer?: () => void;
+}) {
   return <section aria-label={label} className="min-w-0 rounded-xl border border-slate-700 bg-slate-900 p-4 print:p-2">
     <h2 className="text-xl font-semibold">{label}</h2>
     <p className="mt-1 text-xs text-slate-400">Coverage: the details you enter for this flat. Basera makes no registry, transit, parcel or distance lookup.</p>
+    {onSaveOffer && <button id={`save-offer-${label.replace(' ', '-')}`} type="button" onClick={onSaveOffer} className="mt-3 text-sm text-cyan-300 underline print:hidden">Save offer before revision</button>}
     <RegistryFields value={value.registry} update={(registry) => change({ ...value, registry })} />
     <PhaseFields value={value.phase} update={(phase) => change({ ...value, phase })} />
+    <ParcelFields value={value.parcel} update={(parcel) => change({ ...value, parcel })} />
     <TransitFields value={value.transit} update={(transit) => change({ ...value, transit })} />
     <ShortlistNotes label="Unresolved questions" value={value.question} update={(question) => change({ ...value, question })} />
-    <button type="button" onClick={() => change(blank())} className="print:hidden mt-3 text-sm text-cyan-300 underline">Clear {label}</button>
+    <button type="button" onClick={onClear} className="print:hidden mt-3 text-sm text-cyan-300 underline">Clear {label}</button>
   </section>;
 }
 
 export function Shortlist() {
-  const [flats, setFlats] = useState<[Flat, Flat]>(() => [blank(), blank()]);
+  const [flats, setFlats] = useState(() => [blankFlat(), blankFlat()]);
+  const [revision, setRevision] = useState<{ index: number; baseline: Flat } | null>(null);
+
+  function replaceFlat(index: number, update: (previous: Flat) => Flat) {
+    setFlats((previous) => previous.map((flat, position) => position === index ? update(flat) : flat));
+  }
+
+  function saveOffer(index: number) {
+    setRevision({ index, baseline: flats[index] });
+    replaceFlat(index, startOfferRevision);
+  }
+
+  function clearFlat(index: number) {
+    if (revision?.index === index) setRevision(null);
+    replaceFlat(index, blankFlat);
+  }
+
+  function discardRevision(index: number) {
+    setRevision(null);
+    requestAnimationFrame(() => document.getElementById(`save-offer-Flat-${index + 1}`)?.focus());
+  }
+
+  function updateFlat(index: number, next: Flat) {
+    replaceFlat(index, (previous) => revision?.index === index ? updateRevisedOffer(previous, next) : next);
+  }
   const summary = flats.map(({ registry, phase, transit }, index) => ({
     label: `Flat ${index + 1}`,
     registry: registryAction(registry.lookup, registryComparison(registry), registry.reference, registry.checked),
@@ -133,11 +151,15 @@ export function Shortlist() {
   return <>
     <p className="mt-4 text-sm text-amber-200">No title, permit, payee, distance or purchase clearance. Ask the authority and an independent professional about unresolved issues.</p>
     <PreVisitSummary flats={summary} />
+    {revision && <OfferRevision label={summary[revision.index].label} baseline={revision.baseline}
+      revised={flats[revision.index]} onDiscard={() => discardRevision(revision.index)} />}
     <div className="mt-5 grid gap-4 lg:grid-cols-2 print:mt-3 print:gap-2">{flats.map((value, index) => <Card
       key={index}
       label={summary[index].label}
       value={value}
-      change={(next) => setFlats((previous) => index === 0 ? [next, previous[1]] : [previous[0], next])}
+      change={(next) => updateFlat(index, next)}
+      onClear={() => clearFlat(index)}
+      onSaveOffer={revision ? undefined : () => saveOffer(index)}
     />)}</div>
     <button type="button" className="print:hidden my-5 rounded bg-cyan-300 px-4 py-2 text-sm font-semibold text-slate-950" onClick={() => window.print()}>Print handoff</button>
   </>;

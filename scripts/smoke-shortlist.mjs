@@ -55,6 +55,65 @@ async function checkPhase(first, second, summary) {
   await phaseRow.getByRole('cell').nth(1).getByText(/latest progress filing/).waitFor();
 }
 
+async function checkRevision(page, first, second) {
+  const source = first.getByLabel('Operator source URL');
+  const parcel = first.getByLabel('Parcel survey or subdivision reference');
+  const parcelSource = first.getByLabel('Parcel planning source reference');
+  const registry = first.getByLabel('Registry lookup');
+  const listing = first.getByRole('group', { name: 'Listing says' });
+  const phaseName = listing.getByLabel('Registered project or phase name');
+
+  await parcel.fill('Survey 2/1');
+  await parcelSource.fill('Planning sheet A');
+  await first.getByLabel('Parcel date checked').fill(today);
+  await second.getByLabel('Parcel survey or subdivision reference').fill('Survey 7/3');
+  const save = first.getByRole('button', { name: 'Save offer before revision' });
+  await save.focus();
+  await page.keyboard.press('Enter');
+  const revision = page.getByRole('table', { name: 'Flat 1 revised offer' });
+  await revision.waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === 'offer-revision');
+  assert.equal(await revision.getByText('Same subject reported').count(), 3);
+
+  await phaseName.fill('  PHASE   A  ');
+  assert.equal(await registry.inputValue(), 'record-found');
+  await phaseName.fill('Phase C');
+  assert.equal(await registry.inputValue(), 'not-checked');
+  assert.equal(await first.getByLabel('Phase document reference').inputValue(), '');
+  assert.equal(await source.inputValue(), line3);
+  assert.equal(await parcelSource.inputValue(), 'Planning sheet A');
+  await revision.getByText('MahaRERA project extract', { exact: false }).waitFor();
+
+  await parcel.fill('Survey 2/2');
+  assert.equal(await parcelSource.inputValue(), '');
+  assert.equal(await source.inputValue(), line3);
+  assert.equal(await second.getByLabel('Parcel survey or subdivision reference').inputValue(), 'Survey 7/3');
+  await revision.getByText('Survey 2/1', { exact: true }).waitFor();
+  await revision.getByText('Survey 2/2', { exact: true }).waitFor();
+
+  await first.getByLabel('Station claimed in listing').fill('Another station');
+  assert.equal(await source.inputValue(), '');
+  assert.equal(await revision.getByText('Subject changed').count(), 3);
+  await page.emulateMedia({ media: 'print' });
+  await revision.getByText('Another station', { exact: true }).waitFor();
+  await revision.getByText('Phase C', { exact: false }).waitFor();
+  await page.emulateMedia({ media: 'screen' });
+
+  const discard = page.getByRole('button', { name: 'Discard saved offer' });
+  await discard.focus();
+  await page.keyboard.press('Enter');
+  await revision.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.activeElement?.id === 'save-offer-Flat-1');
+  assert.equal(await first.getByLabel('Station claimed in listing').inputValue(), 'Another station');
+
+  await first.getByRole('button', { name: 'Save offer before revision' }).click();
+  await revision.waitFor();
+  assert.equal(await page.evaluate(() => window.__storageWrites), 0);
+  await page.reload();
+  await revision.waitFor({ state: 'hidden' });
+  assert.equal(await first.getByLabel('Station claimed in listing').inputValue(), '');
+}
+
 try {
   for (let i = 0; i < 100 && !output.includes('Ready in'); i++) {
     assert.equal(server.exitCode, null, output);
@@ -124,6 +183,10 @@ try {
       assert.equal(await page.evaluate(() => window.__storageWrites), 0);
       await page.reload();
       assert.equal(await second.getByLabel('Registry lookup').inputValue(), 'not-checked');
+      await fillRegistry(first);
+      await checkPhase(first, second, summary);
+      await fillTransit(first);
+      await checkRevision(page, first, second);
       assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
       assert.deepEqual(dataRequests, []);
       await page.close();
