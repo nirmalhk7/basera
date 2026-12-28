@@ -28,8 +28,11 @@ export interface BoundaryCandidate extends AreaSelection {
 export interface BoundaryProvider {
   readonly metadata: BoundaryProviderMetadata;
   search(intent: ValidSearchIntent): Promise<readonly BoundaryCandidate[]>;
+  searchLocations?(intent: ValidSearchIntent): Promise<readonly SearchLocation[]>;
   resolve(id: string): Promise<BoundaryCandidate | null>;
 }
+
+export interface SearchLocation { readonly id: string; readonly displayName: string; readonly coordinates: readonly [number, number]; }
 
 export interface ValidSearchIntent {
   readonly valid: true;
@@ -61,7 +64,7 @@ function asSearchKind(value: string | null | undefined): SearchKind | null {
   return SEARCH_KINDS.includes(value as SearchKind) ? value as SearchKind : null;
 }
 
-function coordinatesWithinIndia(longitude: number, latitude: number): boolean {
+export function coordinatesWithinIndia(longitude: number, latitude: number): boolean {
   return longitude >= INDIA_BBOX[0] && longitude <= INDIA_BBOX[2] && latitude >= INDIA_BBOX[1] && latitude <= INDIA_BBOX[3];
 }
 

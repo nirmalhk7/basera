@@ -6,6 +6,10 @@ import type { AreaCatalogEntry, LayerDefinition, LayerId, ResearchMode } from '@
 export interface LayerCoverageView {
   level: string;
   message?: string;
+  truncated?: boolean;
+  generatedAt?: string;
+  sourcesChecked?: readonly { name: string; url: string }[];
+  sourcesSucceeded?: readonly { name: string; url: string }[];
 }
 
 interface LayerCatalogProps {

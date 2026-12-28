@@ -1,18 +1,28 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import L from 'leaflet';
+import { useEffect } from 'react';
+import type L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { AreaSelection, GeoPosition, ResearchFeature } from '@/types/research';
 import { BoundaryEditor } from './BoundaryEditor';
 import { useBoundaryKeyboardPan } from './useBoundaryKeyboardPan';
+import { drawResearchMarkers, drawSketch } from './researchMapLayers';
+import { useResearchMapViewport } from './useResearchMapViewport';
+import { ResearchMapTools } from './ResearchMapTools';
+import { useMapMeasurement } from './useMapMeasurement';
 
 interface ResearchMapProps {
   area: AreaSelection | null;
+  location?: { coordinates: GeoPosition } | null;
+  queryFailure?: string | null;
+  locateRequest?: { feature: ResearchFeature; sequence: number } | null;
   features: readonly ResearchFeature[];
   selectedFeatureId: string | null;
+  selectedFeatureLayerId?: ResearchFeature['layerId'] | null;
   onSelectFeature: (feature: ResearchFeature) => void;
   isEditingBoundary: boolean;
+  isRefining?: boolean;
+  isFreeDraw?: boolean;
   draftBoundary: readonly GeoPosition[];
   showDraftPreview: boolean;
   isSavingBoundary: boolean;
@@ -23,47 +33,18 @@ interface ResearchMapProps {
   onCancelBoundary: () => void;
 }
 
-const INDIA_BOUNDS: L.LatLngBoundsExpression = [[6.5, 68], [37.6, 97.5]];
-const INDIA_CENTER: L.LatLngExpression = [22.3511, 78.6677];
-
-const layerColors: Record<string, string> = {
-  transport: '#38bdf8',
-  roads: '#fbbf24',
-  healthcare: '#fb7185',
-  education: '#a78bfa',
-  daily_needs: '#facc15',
-  emergency: '#f43f5e',
-  parks: '#4ade80',
-  recreation: '#2dd4bf',
-  civic: '#22d3ee',
-  utilities: '#e879f9',
-  water: '#60a5fa',
-  land_use: '#f59e0b',
-  industrial_waste: '#f97316',
-  flood: '#06b6d4',
-  air_quality: '#c084fc',
-  environmental_clearances: '#84cc16',
-  government_plans: '#f97316'
-};
-
-function featureStyle(feature: ResearchFeature, selected: boolean): L.PathOptions {
-  const color = layerColors[feature.layerId] ?? '#22d3ee';
-  return {
-    color,
-    weight: selected ? 4 : 2,
-    opacity: 0.95,
-    fillColor: color,
-    fillOpacity: selected ? 0.34 : 0.16,
-    dashArray: feature.status === 'proposed' || feature.status === 'consultation' || feature.development?.stage === 'rule-potential' ? '7 5' : undefined
-  };
-}
-
 export function ResearchMap({
   area,
+  location,
+  queryFailure,
+  locateRequest,
   features,
   selectedFeatureId,
+  selectedFeatureLayerId,
   onSelectFeature,
   isEditingBoundary,
+  isRefining,
+  isFreeDraw,
   draftBoundary,
   showDraftPreview,
   isSavingBoundary,
@@ -73,151 +54,53 @@ export function ResearchMap({
   onFinishBoundary,
   onCancelBoundary,
 }: ResearchMapProps) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<L.Map | null>(null);
-  const boundaryLayerRef = useRef<L.FeatureGroup | null>(null);
-  const draftLayerRef = useRef<L.FeatureGroup | null>(null);
-  const researchLayerRef = useRef<L.FeatureGroup | null>(null);
-  const [tilesFailed, setTilesFailed] = useState(false);
-
-  useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
-
-    const map = L.map(containerRef.current, {
-      center: INDIA_CENTER,
-      zoom: 5,
-      minZoom: 4.5,
-      maxBounds: INDIA_BOUNDS,
-      maxBoundsViscosity: 0.8,
-      zoomControl: false
-    });
-    L.control.zoom({ position: 'bottomright' }).addTo(map);
-    const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-      maxZoom: 19,
-      referrerPolicy: 'strict-origin-when-cross-origin',
-    });
-    let tileErrors = 0;
-    tiles.on('loading', () => { tileErrors = 0; });
-    tiles.on('tileerror', () => { tileErrors += 1; });
-    tiles.on('load', () => setTilesFailed(tileErrors > 0));
-    tiles.addTo(map);
-
-    boundaryLayerRef.current = L.featureGroup().addTo(map);
-    researchLayerRef.current = L.featureGroup().addTo(map);
-    draftLayerRef.current = L.featureGroup().addTo(map);
-    mapRef.current = map;
-
-    return () => {
-      map.remove();
-      mapRef.current = null;
-      boundaryLayerRef.current = null;
-      researchLayerRef.current = null;
-      draftLayerRef.current = null;
-    };
-  }, []);
+  const { containerRef, mapRef, layersRef, tilesFailed, recenter } = useResearchMapViewport({ area, location, locateRequest });
+  const { mode: measurementMode, points: measurementPoints, active: isMeasuring, addPoint: measurePoint, chooseMode: chooseMeasurement, undo, clear } = useMapMeasurement(layersRef, isEditingBoundary);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    const handleMapClick = (event: L.LeafletMouseEvent) => {
-      if (isEditingBoundary) onBoundaryPoint([event.latlng.lng, event.latlng.lat]);
+    const handleMapClick = ({ latlng }: L.LeafletMouseEvent) => {
+      const point: GeoPosition = [latlng.lng, latlng.lat];
+      if (isEditingBoundary) onBoundaryPoint(point);
+      else if (isMeasuring) measurePoint(point);
     };
     map.on('click', handleMapClick);
-    return () => {
-      map.off('click', handleMapClick);
-    };
-  }, [isEditingBoundary, onBoundaryPoint]);
+    return () => { map.off('click', handleMapClick); };
+  }, [mapRef, isEditingBoundary, isMeasuring, measurePoint, onBoundaryPoint]);
 
   useBoundaryKeyboardPan(mapRef, isEditingBoundary);
 
   useEffect(() => {
-    const map = mapRef.current;
-    const boundaryLayer = boundaryLayerRef.current;
-    if (!map || !boundaryLayer) return;
-
-    boundaryLayer.clearLayers();
-    if (!area) {
-      map.fitBounds(INDIA_BOUNDS, { padding: [28, 28] });
-      return;
-    }
-
-    L.geoJSON(area.geometry as unknown as GeoJSON.GeoJsonObject, {
-      style: {
-        color: '#67e8f9',
-        weight: 2.5,
-        fillColor: '#22d3ee',
-        fillOpacity: 0.08,
-        dashArray: '6 5'
-      }
-    }).addTo(boundaryLayer);
-
-    const [west, south, east, north] = area.bbox;
-    map.fitBounds([[south, west], [north, east]], { padding: [36, 36], maxZoom: 12 });
-  }, [area]);
+    const layer = layersRef.current?.draft;
+    const coordinates = isEditingBoundary && showDraftPreview ? draftBoundary : [];
+    if (layer) drawSketch(layer, coordinates, { polygon: true, color: '#fbbf24', weight: 3, dashArray: '6 5', radius: 5, pointFillOpacity: 0.9 });
+  }, [layersRef, area, draftBoundary, isEditingBoundary, showDraftPreview]);
 
   useEffect(() => {
-    const draftLayer = draftLayerRef.current;
-    if (!draftLayer) return;
-
-    draftLayer.clearLayers();
-    if (!area || !isEditingBoundary || !showDraftPreview) return;
-
-    const points = draftBoundary.map(([longitude, latitude]): L.LatLngTuple => [latitude, longitude]);
-    const style = { color: '#fbbf24', weight: 3, dashArray: '6 5', interactive: false };
-    if (points.length >= 3) {
-      L.polygon(points, { ...style, fillOpacity: 0.12 }).addTo(draftLayer);
-    } else if (points.length === 2) {
-      L.polyline(points, style).addTo(draftLayer);
-    }
-    points.forEach((point) => {
-      L.circleMarker(point, {
-        radius: 5,
-        color: style.color,
-        fillColor: style.color,
-        fillOpacity: 0.9,
-        interactive: false,
-      }).addTo(draftLayer);
-    });
-  }, [area, draftBoundary, isEditingBoundary, showDraftPreview]);
-
-  useEffect(() => {
-    const layer = researchLayerRef.current;
-    if (!layer) return;
-    layer.clearLayers();
-
-    features.forEach((feature) => {
-      if (!feature.geometry) return;
-      const selected = feature.id === selectedFeatureId;
-      const geoLayer = L.geoJSON(feature.geometry as unknown as GeoJSON.GeoJsonObject, {
-        style: () => featureStyle(feature, selected),
-        pointToLayer: (_, latLng) => L.circleMarker(latLng, {
-          ...featureStyle(feature, selected),
-          radius: selected ? 8 : 5,
-          fillOpacity: 0.86
-        }),
-        onEachFeature: (_, renderedLayer) => {
-          renderedLayer.on('click', () => onSelectFeature(feature));
-          renderedLayer.bindTooltip(feature.title, { direction: 'top', opacity: 0.9, sticky: true });
-        }
-      });
-      geoLayer.addTo(layer);
-    });
-  }, [features, onSelectFeature, selectedFeatureId]);
+    const layer = layersRef.current?.research;
+    if (layer) drawResearchMarkers(layer, { features, selectedId: selectedFeatureId, selectedLayerId: selectedFeatureLayerId,
+      interactive: !measurementMode && !isEditingBoundary, onSelect: onSelectFeature });
+  }, [layersRef, features, onSelectFeature, selectedFeatureId, selectedFeatureLayerId, measurementMode, isEditingBoundary]);
 
   return (
     <section aria-label="Research map" className="relative h-[480px] overflow-hidden bg-slate-950 lg:h-full lg:min-h-0">
       <div ref={containerRef} className="absolute inset-0 z-0" />
-      {!area ? (
-        <div className="pointer-events-none absolute inset-x-0 top-0 m-5 max-w-sm rounded-xl border border-white/10 bg-slate-950/85 p-4 shadow-2xl backdrop-blur">
+      {!isEditingBoundary && <ResearchMapTools features={features} hasArea={Boolean(area)}
+        measurementMode={measurementMode} measurementPoints={measurementPoints} onMode={chooseMeasurement}
+        onUndo={undo} onClear={clear} onRecenter={recenter} />}
+      {!area && !isEditingBoundary ? (
+        <div className="pointer-events-none absolute inset-x-0 top-28 m-5 max-w-sm rounded-xl border border-white/10 bg-slate-950/85 p-4 shadow-2xl backdrop-blur">
           <p className="text-sm font-semibold text-slate-100">Select and confirm an area</p>
           <p className="mt-1 text-xs leading-5 text-slate-400">The map will draw only boundaries and research evidence returned for your confirmed scope.</p>
         </div>
       ) : null}
-      {area && isEditingBoundary ? (
+      {isEditingBoundary ? (
         <BoundaryEditor mapRef={mapRef} draftBoundary={draftBoundary} showDraftPreview={showDraftPreview}
           isSavingBoundary={isSavingBoundary} onBoundaryPoint={onBoundaryPoint} onShowDraftPreviewChange={onShowDraftPreviewChange}
-          onFinishBoundary={onFinishBoundary} onUndoBoundaryPoint={onUndoBoundaryPoint} onCancelBoundary={onCancelBoundary} />
+          onFinishBoundary={onFinishBoundary} onUndoBoundaryPoint={onUndoBoundaryPoint} onCancelBoundary={onCancelBoundary}
+          title={isRefining ? 'Refine returned evidence' : 'Edit boundary'} finishLabel={isRefining ? 'Confirm refinement' : isFreeDraw || !area || area.id === 'local:session' ? 'Confirm temporary area' : 'Finish boundary'} />
+
       ) : null}
       {area && !isEditingBoundary ? (
         <div className="pointer-events-none absolute bottom-0 left-0 m-5 max-w-xs rounded-lg border border-cyan-300/20 bg-slate-950/85 px-3 py-2 shadow-xl backdrop-blur">
@@ -225,6 +108,7 @@ export function ResearchMap({
           <p className="mt-1 text-xs text-slate-200">{area.boundary?.sourceType === 'official' ? 'Official' : area.boundary?.sourceType === 'user' ? 'User-drawn' : 'Community'} boundary · {area.boundary?.confidence ?? 'medium'} confidence</p>
         </div>
       ) : null}
+      {queryFailure && <p role="status" className="pointer-events-none absolute bottom-24 left-3 right-3 mx-auto w-fit max-w-lg rounded-lg border border-rose-300/40 bg-slate-950/95 px-3 py-2 text-xs text-rose-100">Latest layer request failed. Any markers shown are from a previous response; retry the selected layers.</p>}
       {tilesFailed && (
         <p role="status" className="pointer-events-none absolute inset-x-3 bottom-28 ml-auto w-fit max-w-[calc(100%-1.5rem)] rounded-lg border border-slate-600 bg-slate-950/95 px-3 py-2 text-sm text-slate-200">
           Some basemap tiles are unavailable. You can still use the research tools.

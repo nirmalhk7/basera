@@ -1,19 +1,20 @@
-import type { Metadata } from 'next';
+import { publicPage } from '@/app/seo';
 import Link from 'next/link';
 import { BengaluruPilot } from '@/components/city-plans/BengaluruPilot';
 import '@/components/city-plans/bengaluruPilot.css';
 
-export const metadata: Metadata = {
-  title: 'Bengaluru infrastructure pilot | Basera',
-  description: 'Explore Bengaluru metro evidence and compile official planning documents.',
-};
+export const metadata = publicPage(
+  '/city-plans/bengaluru',
+  'Bengaluru Metro and Planning Documents | Basera',
+  'Explore Bengaluru metro milestones and official planning documents, with approximate reference locations and published source links.',
+);
 
 export default function BengaluruCityPlansPage() {
   return (
     <main className="h-dvh overflow-y-auto bg-slate-950 text-slate-50">
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-8 sm:py-9">
         <nav aria-label="Map navigation" className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-cyan-300 underline underline-offset-4">
-          <Link href="/">Area research map</Link>
+          <Link href="/" prefetch={false}>Area research map</Link>
           <Link href="/city-plans">All-India coverage</Link>
         </nav>
         <header className="mt-6 sm:mt-8">

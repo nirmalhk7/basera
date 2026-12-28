@@ -10,7 +10,9 @@ afterEach(cleanup);
 describe('Pune planning pilot', () => {
   it('shows source scope, draft vs approved context and two distinct property workflows', () => {
     render(<CityPlansPage />);
-    expect(screen.getByText(/2021 PMRDA Development Plan · Draft/)).toBeInTheDocument();
+    expect(screen.getByText(/2021 PMRDA Development Plan · conflicting official source descriptions/)).toBeInTheDocument();
+    expect(screen.getByText(/27 September 2025 Gazette rescinds/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /27 September 2025 Gazette/ })).toHaveAttribute('href', 'https://www.pmrda.gov.in/wp-content/uploads/2025/09/GazetteSearch.pdf#page=3');
     expect(screen.getByText(/1997 Pune District Regional Plan · Approved/)).toBeInTheDocument();
     expect(screen.getByText(/area selection on the map does not establish jurisdiction/i)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /New-build flat/i })).toHaveAttribute('href', '/buyer-check?jurisdiction=maharashtra');

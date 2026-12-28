@@ -1,10 +1,15 @@
-export const sourceReviewDate = '2026-11-24';
+export const sourceReviewDate = '2026-12-25';
 
 export const puneSources = {
   planning: {
     name: 'PMRDA Development Plan and certificates',
     issuer: 'Pune Metropolitan Region Development Authority',
     href: 'https://www.pmrda.gov.in/en/development-plan/',
+  },
+  gazette: {
+    name: '27 September 2025 Gazette, page 3',
+    issuer: 'Pune Metropolitan Region Development Authority',
+    href: 'https://www.pmrda.gov.in/wp-content/uploads/2025/09/GazetteSearch.pdf#page=3',
   },
   planningStatus: {
     name: 'PMRDA Development Permission guidance',

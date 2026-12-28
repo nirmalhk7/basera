@@ -1,10 +1,14 @@
-import type { Metadata } from 'next';
+import { publicPage } from '@/app/seo';
 import Link from 'next/link';
 import { PlotEvidenceCheck } from '@/components/buyer/PlotEvidenceCheck';
 import { buyerPath, resolveJurisdiction } from '@/domain/indiaCoverage';
 import { sourceReviewDate } from '@/domain/puneBuyerPilot';
 
-export const metadata: Metadata = { title: 'Remote plot buyer checklist | Basera' };
+export const metadata = publicPage(
+  '/buyer-check/plot',
+  'Land and Plot Buyer Checklist for India | Basera',
+  'Find starting points for official land records and cadastral maps and prepare questions for an independent property lawyer or surveyor in India.',
+);
 
 export default async function PlotBuyerCheckPage({ searchParams }: { searchParams: Promise<{ jurisdiction?: string | string[] }> }) {
   const location = resolveJurisdiction((await searchParams).jurisdiction);
