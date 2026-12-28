@@ -1,4 +1,4 @@
-import { bboxMatchesGeometry, classifyGeometryContainment, isAreaGeometry, isFinitePosition, isValidBbox, type Bbox, type Position } from "@/server/geo";
+import { bboxMatchesGeometry, prepareContainment, isAreaGeometry, isFinitePosition, isValidBbox, type Bbox, type Position } from "@/server/geo";
 import { readJsonWithByteLimit } from "@/server/http";
 import { TtlCache } from "@/server/ttl-cache";
 import type { AreaSelection, LayerId, ResearchFeature, ResearchGeometry } from "@/types/research";
@@ -294,12 +294,12 @@ function isOverpassPayload(value: unknown): value is OverpassPayload {
 function normalizedFeature(
   element: OsmElement,
   layerId: CurrentOsmLayerId,
-  areaGeometry: AreaSelection["geometry"],
+  classify: ReturnType<typeof prepareContainment>,
   resolved: NonNullable<ReturnType<typeof geometryFromElement>>,
   timestamp: string | undefined,
   fetchedAt: string,
 ): ResearchFeature | null {
-  const containment = classifyGeometryContainment(resolved.geometry, areaGeometry);
+  const containment = classify(resolved.geometry);
   if (containment === "outside" || (containment === "intersects" && resolved.geometry.type === "Point")) return null;
   const sourceUrl = `https://www.openstreetmap.org/${element.type}/${element.id}`;
   const category = elementCategory(element, layerId).replace(/_/g, " ");
@@ -401,6 +401,7 @@ async function requestOverpassLayer(
     const fetchedAt = new Date().toISOString();
     const polygons = area.geometry.type === "Polygon" ? [area.geometry.coordinates] : area.geometry.coordinates;
     const boundaryVertices = polygons.flat().reduce((count, ring) => count + ring.length, 0);
+    const classify = prepareContainment(area.geometry);
     let remainingWork = MAX_CONTAINMENT_WORK;
     let truncated = payload.elements.length >= MAX_FEATURES;
     const features: ResearchFeature[] = [];
@@ -413,7 +414,7 @@ async function requestOverpassLayer(
         continue;
       }
       remainingWork -= work;
-      const feature = normalizedFeature(element, layerId, area.geometry, resolved, timestamp, fetchedAt);
+      const feature = normalizedFeature(element, layerId, classify, resolved, timestamp, fetchedAt);
       if (feature) features.push(feature);
     }
     return { features, osmBaseTimestamp: timestamp, truncated };

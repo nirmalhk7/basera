@@ -3,6 +3,7 @@ import {
   getAreaGeometryBounds,
   isPointStrictlyInsideAreaGeometry,
   isValidAreaGeometry,
+  preparePointTest,
 } from "@/utils/researchGeometry";
 
 export type Position = GeoPosition;
@@ -78,61 +79,42 @@ function pointOnAreaBoundary(point: Position, geometry: AreaGeometry): boolean {
   }));
 }
 
-function areaBoundarySegments(geometry: AreaGeometry): Array<[Position, Position]> {
-  const polygons = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
-  return polygons.flatMap((rings) => rings.flatMap((ring) => {
-    const segments: Array<[Position, Position]> = [];
-    for (let index = 1; index < ring.length; index += 1) {
-      segments.push([ring[index - 1], ring[index]]);
-    }
-    return segments;
-  }));
+type Containment = "inside" | "intersects" | "outside";
+type AreaTest = {
+  geometry: AreaGeometry;
+  inside: (point: Position) => boolean;
+};
+
+function crossesRing(start: Position, end: Position, ring: readonly Position[]): boolean {
+  for (let index = 1; index < ring.length; index += 1) {
+    if (segmentsIntersect(start, end, ring[index - 1], ring[index])) return true;
+  }
+  return false;
 }
 
 function containmentForPositions(
   positions: readonly Position[],
-  geometry: AreaGeometry,
+  { geometry, inside }: AreaTest,
   isClosed: boolean,
-): "inside" | "intersects" | "outside" {
-  const boundarySegments = areaBoundarySegments(geometry);
-  const strictInside = positions.every((position) => isPointStrictlyInsideAreaGeometry(position, geometry));
-  if (strictInside) {
-    const segments = isClosed ? positions.map((position, index) => [
-      position,
-      positions[(index + 1) % positions.length],
-    ] as [Position, Position]) : positions.slice(1).map((position, index) => [
-      positions[index],
-      position,
-    ] as [Position, Position]);
-    if (segments.some(([start, end]) =>
-      boundarySegments.some(([boundaryStart, boundaryEnd]) =>
-        segmentsIntersect(start, end, boundaryStart, boundaryEnd)))) {
-      return "intersects";
-    }
-    return "inside";
+): Containment {
+  const strictInside = positions.every(inside);
+  if (!strictInside && (positions.some(inside) || positions.some((point) => pointOnAreaBoundary(point, geometry)))) {
+    return "intersects";
   }
 
-  const hasInteriorPosition = positions.some((position) =>
-    isPointStrictlyInsideAreaGeometry(position, geometry));
-  const hasBoundaryContact = positions.some((position) => pointOnAreaBoundary(position, geometry));
-  const segments = isClosed ? positions.map((position, index) => [
-    position,
-    positions[(index + 1) % positions.length],
-  ] as [Position, Position]) : positions.slice(1).map((position, index) => [
-    positions[index],
-    position,
-  ] as [Position, Position]);
-  const crossesBoundary = segments.some(([start, end]) =>
-    boundarySegments.some(([boundaryStart, boundaryEnd]) =>
-      segmentsIntersect(start, end, boundaryStart, boundaryEnd)));
-  return hasInteriorPosition || hasBoundaryContact || crossesBoundary ? "intersects" : "outside";
+  const polygons = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
+  const count = isClosed ? positions.length : positions.length - 1;
+  for (let index = 0; index < count; index += 1) {
+    const start = positions[index];
+    const end = positions[(index + 1) % positions.length];
+    if (polygons.some((rings) => rings.some((ring) => crossesRing(start, end, ring)))) return "intersects";
+  }
+  return strictInside ? "inside" : "outside";
 }
-
-type Containment = "inside" | "intersects" | "outside";
 
 function polygonContainment(
   polygon: Extract<AreaGeometry, { type: "Polygon" }>,
-  area: AreaGeometry,
+  area: AreaTest,
 ): Containment {
   const [exterior, ...featureHoles] = polygon.coordinates;
   const containment = containmentForPositions(exterior, area, true);
@@ -141,10 +123,12 @@ function polygonContainment(
   }
 
   // An entire area boundary can lie in the filled polygon without crossing its edges.
-  const areaPolygons = area.type === "Polygon" ? [area.coordinates] : area.coordinates;
+  const { geometry } = area;
+  const areaPolygons = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
+  const insideFeature = preparePointTest(polygon);
   const enclosedBoundary = areaPolygons.some(([outer, ...holes]) =>
     (containment === "inside" ? holes : [outer]).some((ring) =>
-      ring.some((position) => isPointStrictlyInsideAreaGeometry(position, polygon))));
+      ring.some(insideFeature)));
   return enclosedBoundary ? "intersects" : containment;
 }
 
@@ -158,31 +142,36 @@ export function classifyGeometryContainment(
   geometry: ResearchGeometry,
   areaGeometry: AreaGeometry,
 ): "inside" | "intersects" | "outside" {
+  return prepareContainment(areaGeometry)(geometry);
+}
+
+export function prepareContainment(geometry: AreaGeometry): (feature: ResearchGeometry) => Containment {
+  const area = { geometry, inside: preparePointTest(geometry) };
+  return (feature) => classifyFeature(feature, area);
+}
+
+function classifyFeature(geometry: ResearchGeometry, area: AreaTest): Containment {
   if (geometry.type === "Point") {
-    if (isPointStrictlyInsideAreaGeometry(geometry.coordinates, areaGeometry)) return "inside";
-    return pointOnAreaBoundary(geometry.coordinates, areaGeometry) ? "intersects" : "outside";
+    if (area.inside(geometry.coordinates)) return "inside";
+    return pointOnAreaBoundary(geometry.coordinates, area.geometry) ? "intersects" : "outside";
   }
   if (geometry.type === "LineString") {
-    return containmentForPositions(geometry.coordinates, areaGeometry, false);
+    return containmentForPositions(geometry.coordinates, area, false);
   }
   if (geometry.type === "MultiLineString") {
-    return combineContainment(geometry.coordinates.map((line) => containmentForPositions(line, areaGeometry, false)));
+    return combineContainment(geometry.coordinates.map((line) => containmentForPositions(line, area, false)));
   }
-  if (geometry.type === "Polygon") return polygonContainment(geometry, areaGeometry);
-  return combineContainment(geometry.coordinates.map((coordinates) =>
-    polygonContainment({ type: "Polygon", coordinates }, areaGeometry)));
+  return geometry.type === "Polygon"
+    ? polygonContainment(geometry, area)
+    : combineContainment(geometry.coordinates.map((coordinates) =>
+      polygonContainment({ type: "Polygon", coordinates }, area)));
 }
 
 function segmentIsStrictlyInsidePolygon(start: Position, end: Position, rings: readonly (readonly Position[])[]): boolean {
   if (!isPointStrictlyInsideAreaGeometry(start, { type: "Polygon", coordinates: rings }) ||
       !isPointStrictlyInsideAreaGeometry(end, { type: "Polygon", coordinates: rings })) return false;
   if (start[0] === end[0] && start[1] === end[1]) return true;
-  for (const ring of rings) {
-    for (let index = 1; index < ring.length; index += 1) {
-      if (segmentsIntersect(start, end, ring[index - 1], ring[index])) return false;
-    }
-  }
-  return true;
+  return !rings.some((ring) => crossesRing(start, end, ring));
 }
 
 function segmentIsStrictlyInsideArea(start: Position, end: Position, geometry: AreaGeometry): boolean {
