@@ -389,6 +389,66 @@ describe('ResearchWorkspace orchestration', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
   });
 
+  it('keeps the draft and confirmed area when a successful save omits the boundary', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ results: [area] }))
+      .mockResolvedValueOnce(jsonResponse({ layers: [] }))
+      .mockResolvedValueOnce(jsonResponse({ area: null }));
+    render(<ResearchWorkspace />);
+    await searchAndConfirm();
+    click('Edit boundary');
+    for (const index of [1, 2, 3]) click(`Add point ${index}`);
+    click('Finish boundary');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Boundary could not be saved');
+    expectDraft(points.slice(0, 3));
+    expect(screen.getByLabelText('Mapped boundary')).toHaveTextContent(area.id);
+  });
+
+  it('rejects a layer result for a different area before replacing the map', async () => {
+    const other = { ...area, id: 'osm:relation/456' };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ results: [area] }))
+      .mockResolvedValueOnce(jsonResponse({ layers: [] }))
+      .mockResolvedValueOnce(jsonResponse(layerResponse('healthcare', [feature], 'available', other)));
+    render(<ResearchWorkspace />);
+    await searchAndConfirm();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Healthcare/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Layer response does not match');
+    expect(screen.getByLabelText('Mapped boundary')).toHaveTextContent(area.id);
+    expect(screen.getByRole('button', { name: 'Select returned evidence (0)' })).toBeInTheDocument();
+  });
+
+  it('discards old evidence across modes when the same area ID acquires a new boundary', async () => {
+    const changed: AreaSelection = {
+      ...area,
+      geometry: { type: 'Polygon', coordinates: [[[73.7, 18.4], [73.8, 18.4], [73.8, 18.5], [73.7, 18.4]]] },
+      bbox: [73.7, 18.4, 73.8, 18.5],
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ results: [area] }))
+      .mockResolvedValueOnce(jsonResponse({ layers: [] }))
+      .mockResolvedValueOnce(jsonResponse(layerResponse('healthcare', [feature], 'available')))
+      .mockResolvedValueOnce(jsonResponse({ layers: [] }))
+      .mockResolvedValueOnce(jsonResponse(layerResponse('flood', [], 'unavailable', changed)))
+      .mockResolvedValueOnce(jsonResponse({ layers: [] }))
+      .mockResolvedValueOnce(errorResponse('Refresh failed'));
+    render(<ResearchWorkspace />);
+    await searchAndConfirm();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Healthcare/i }));
+    await screen.findByRole('button', { name: 'Select returned evidence (1)' });
+    click('future');
+    fireEvent.click(screen.getByRole('checkbox', { name: /Flood risk/i }));
+    await screen.findByText(/No live future source adapter is configured/i);
+    click('current');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Refresh failed');
+    expect(screen.getByLabelText('Mapped boundary')).toHaveTextContent(changed.bbox.join(','));
+    expect(screen.getByRole('button', { name: 'Select returned evidence (0)' })).toBeInTheDocument();
+    expect(screen.queryByText(/one feature/i)).not.toBeInTheDocument();
+  });
+
   it('adopts an authoritative boundary change without repeatedly re-querying it', async () => {
     const authoritativeArea: AreaSelection = {
       ...area,

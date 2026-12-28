@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { SearchKind } from '@/server/boundaries';
 import type {
   AreaSearchResult,
@@ -21,6 +21,7 @@ import { EvidencePanel } from './EvidencePanel';
 import { LayerCatalog, type LayerCoverageView } from './LayerCatalog';
 import { DevelopmentEvidenceControls } from './DevelopmentEvidenceControls';
 import { canMapFeature, developmentStages, evidenceForStage, type DevelopmentStage } from '@/domain/neighborhoodEvidence';
+import { checkLayerArea } from './areaResponse';
 import { prepareBoundary, saveBoundary } from './saveBoundary';
 
 const ResearchMap = dynamic(() => import('./ResearchMap').then((module) => module.ResearchMap), {
@@ -290,6 +291,17 @@ export function ResearchWorkspace() {
     setSelectedLayerIds((previous) => ({ ...previous, [mode]: next }));
   }, [confirmedArea, mode, selectedLayerIds]);
 
+  const adoptLayerBoundary = useEffectEvent((area: AreaSelection) => {
+    if (!confirmedArea || !hasSameBoundary(confirmedArea, area)) {
+      // A resolver can revise the geometry without changing the area ID.
+      layerCacheRef.current.clear();
+      setFeaturesByMode(initialFeatures);
+      setCoverageByMode(initialCoverage);
+      setSelectedFeature(null);
+      setConfirmedArea(area);
+    }
+  });
+
   useEffect(() => {
     const layerIds = selectedLayerIds[mode];
     if (!confirmedAreaId || layerIds.length === 0) {
@@ -323,10 +335,11 @@ export function ResearchWorkspace() {
         if (!response.ok) throw new Error(await layerRequestError(response));
         const payload = await response.json() as LayerQueryResponse;
         if (controller.signal.aborted) return;
-        setLayerError(null);
-        setConfirmedArea((previous) => previous && hasSameBoundary(previous, payload.area) ? previous : payload.area);
+        checkLayerArea(payload, request);
         const features = payload.layers.flatMap((layer) => layer.features);
         const coverage = coverageViews(payload.layers);
+        setLayerError(null);
+        adoptLayerBoundary(payload.area);
         if (payload.layers.every(({ coverage: layerCoverage }) => !layerCoverage.retryable)) {
           layerCacheRef.current.set(cacheKey, { features, coverage });
         }
