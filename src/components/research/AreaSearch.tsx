@@ -47,6 +47,21 @@ function areaMeta(area: AreaSearchResult): string | null {
   return [area.district, area.state].filter(Boolean).join(' · ') || null;
 }
 
+function SearchLocations({ locations, source, onSelect }: {
+  locations: readonly SearchLocation[];
+  source: AreaSearchSource | null;
+  onSelect?: (location: SearchLocation) => void;
+}) {
+  if (locations.length === 0) return null;
+  return <div className="mt-3">
+    <p className="text-xs text-slate-300">Locations without a usable boundary</p>
+    <ul className="mt-2 space-y-1">{locations.map((location) => <li key={location.id}>
+      <button type="button" onClick={() => onSelect?.(location)} className="w-full rounded bg-white/5 p-2 text-left text-sm text-cyan-100">{location.displayName} · locate on map</button>
+    </li>)}</ul>
+    {source && <a href={source.url} className="text-xs text-slate-400">{source.attribution}</a>}
+  </div>;
+}
+
 export function AreaSearch({
   results,
   locations = [],
@@ -66,6 +81,8 @@ export function AreaSearch({
 }: AreaSearchProps) {
   const [query, setQuery] = useState('');
   const ready = useSyncExternalStore(subscribeToHydration, clientReady, serverNotReady);
+  const searchSettled = hasSearched && !isSearching && !error;
+  const hasMatches = results.length + locations.length > 0;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -152,9 +169,9 @@ export function AreaSearch({
         </>
       ) : null}
 
-      {locations.length > 0 && <div className="mt-3"><p className="text-xs text-slate-300">Locations without a usable boundary</p><ul className="mt-2 space-y-1">{locations.map((location) => <li key={location.id}><button type="button" onClick={() => onSelectLocation?.(location)} className="w-full rounded bg-white/5 p-2 text-left text-sm text-cyan-100">{location.displayName} · locate on map</button></li>)}</ul>{source && <a href={source.url} className="text-xs text-slate-400">{source.attribution}</a>}</div>}
+      <SearchLocations locations={locations} source={source} onSelect={onSelectLocation} />
       {onDrawLocal && <button type="button" onClick={onDrawLocal} className="mt-3 rounded border border-amber-300/40 px-3 py-2 text-xs font-semibold text-amber-100">Draw a temporary area</button>}
-      {hasSearched && !isSearching && !error && results.length === 0 && locations.length === 0 ? (
+      {searchSettled && !hasMatches ? (
         <p className="mt-3 text-sm text-slate-400">No matching areas returned by the search service.</p>
       ) : null}
 

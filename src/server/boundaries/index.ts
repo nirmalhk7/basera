@@ -64,7 +64,7 @@ function asSearchKind(value: string | null | undefined): SearchKind | null {
   return SEARCH_KINDS.includes(value as SearchKind) ? value as SearchKind : null;
 }
 
-function coordinatesWithinIndia(longitude: number, latitude: number): boolean {
+export function coordinatesWithinIndia(longitude: number, latitude: number): boolean {
   return longitude >= INDIA_BBOX[0] && longitude <= INDIA_BBOX[2] && latitude >= INDIA_BBOX[1] && latitude <= INDIA_BBOX[3];
 }
 

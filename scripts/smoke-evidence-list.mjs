@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
 import { drawRefinementAtCenter } from './refinement-smoke-helper.mjs';
+import { serveEvidenceFixtures } from './evidence-smoke-fixtures.mjs';
 
 const port = 3196;
 const origin = `http://127.0.0.1:${port}`;
@@ -10,8 +11,7 @@ const server = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'star
 let output = '';
 server.stdout.on('data', (chunk) => { output += chunk; });
 server.stderr.on('data', (chunk) => { output += chunk; });
-const area = { id: 'synthetic', name: 'Bengaluru', displayName: 'Test area, India', source: { name: 'Fixture', url: 'https://example.com' }, geometry: { type: 'Polygon', coordinates: [[[73.7,18.4],[73.9,18.4],[73.9,18.6],[73.7,18.4]]] }, bbox: [73.7,18.4,73.9,18.6] };
-const feature = { id: 'node/1', layerId: 'healthcare', title: 'Synthetic clinic', geometry: { type: 'Point', coordinates: [73.85,18.5] }, mode: 'current', status: 'operational', impact: 'unclear', explanation: 'Synthetic fixture', source: { name: 'Fixture source', url: 'https://example.com', sourceType: 'community', fetchedAt: '2026-01-01T00:00:00Z' }, confidence: { evidence: 'medium', geography: 'exact' } };
+
 try {
   for (let i = 0; i < 100 && !output.includes('Ready in'); i++) { assert.equal(server.exitCode, null, output); await sleep(200); }
   assert.match(output, /Ready in/);
@@ -28,27 +28,8 @@ try {
         }
       });
       const errors = [];
-      let queryCount = 0;
-      let planCount = 0;
-      let planFailureMode = null;
-      let failNext = false;
+      const responses = await serveEvidenceFixtures(page, origin);
       page.on('pageerror', (error) => errors.push(error.message));
-      await page.route('**/*', async (route) => {
-        const url = new URL(route.request().url());
-        if (url.origin !== origin) return route.abort();
-        if (url.pathname === '/api/areas/search') { const q = url.searchParams.get('q'); const changed = { ...area, geometry: { type: 'Polygon', coordinates: [[[73.72,18.42],[73.88,18.42],[73.88,18.58],[73.72,18.42]]] }, bbox: [73.72,18.42,73.88,18.58], displayName: 'Changed boundary, India' }; return route.fulfill({ json: { results: [q === 'Changed boundary' ? changed : q === 'Second area' ? { ...area, id: 'osm:relation/2', name: 'Second area', displayName: 'Second area, India' } : area], source: null } }); }
-        if (url.pathname === '/api/plans/documents') { planCount++; const batch = Number(url.searchParams.get('batch')); if (batch === 2 && planFailureMode === 'http') return route.fulfill({ status: 503, json: { error: 'Synthetic failure' } }); if (batch === 2 && planFailureMode === 'structured') return route.fulfill({ json: { area: 'Bengaluru', coverage: 'failed', compiledAt: '2026-01-01', indexChecked: false, batch, documents: [], note: 'Synthetic failure' } }); return route.fulfill({ json: { area: 'Bengaluru', coverage: 'partial', compiledAt: '2026-01-01', indexChecked: true, batch, hasMore: batch === 1, note: 'Synthetic partial compilation', documents: [{ title: 'Synthetic report', publisher: 'Fixture authority', url: 'https://example.test/report.pdf', outcome: 'extracted', evidence: [{ page: 3, title: 'Synthetic plan', status: 'proposed', dateMention: '2025', locations: [], extent: [], references: [], scope: 'city-specific-index', table: false }] }] } }); }
-        if (url.pathname === '/api/areas/catalog') return route.fulfill({ json: { layers: [] } });
-        if (url.pathname === '/api/layers/query') {
-          queryCount += 1;
-          if (failNext) { failNext = false; return route.fulfill({ status: 503, json: { error: 'Synthetic refresh failure' } }); }
-          const { layerIds } = route.request().postDataJSON();
-          const now = await page.evaluate(() => new Date().toISOString());
-          const layers = layerIds.map((layerId) => ({ layerId, features: layerId === 'water' ? [] : [{ ...feature, source: { ...feature.source, fetchedAt: now }, layerId, title: layerId === 'transport' ? 'Synthetic station' : layerId === 'roads' ? 'Synthetic road' : 'Synthetic clinic', geometry: layerId === 'transport' ? { type: 'LineString', coordinates: [[73.8,18.49],[73.87,18.53]] } : layerId === 'roads' ? { type: 'Polygon', coordinates: [[[73.8,18.47],[73.86,18.47],[73.86,18.50],[73.8,18.47]]] } : feature.geometry }], coverage: { layerId, level: layerId === 'water' ? 'failed' : 'partial', message: layerId === 'water' ? 'Synthetic source failure' : 'Synthetic partial coverage', generatedAt: now, sourcesSucceeded: layerId === 'water' ? [] : [{ name: 'Fixture source', url: 'https://example.com' }], retryable: false } }));
-          return route.fulfill({ json: { area, mode: 'current', layers } });
-        }
-        return route.continue();
-      });
       await page.goto(origin);
       await page.getByLabel('Search for an area').fill('Test area');
       await page.getByRole('button', { name: 'Search', exact: true }).click();
@@ -85,7 +66,7 @@ try {
       await page.getByRole('button', { name: 'Measure area' }).click();
       await page.getByRole('checkbox', { name: /Healthcare/ }).check();
       await page.getByText('1 of 1 returned layer features').waitFor();
-      const requestsBeforeFilter = queryCount;
+      const requestsBeforeFilter = responses.queryCount;
       await page.getByLabel('Filter returned layer features').fill('missing');
       await page.getByText('No returned layer features match this filter.').waitFor();
       await page.getByLabel('Filter returned layer features').fill('fixture');
@@ -106,7 +87,7 @@ try {
       await map.getByRole('button', { name: 'Cancel', exact: true }).click();
       await page.getByText('1 of 1 returned layer features').waitFor();
       assert.equal(await page.getByRole('button', { name: 'Download source summary' }).isEnabled(), true);
-      assert.equal(queryCount, requestsBeforeFilter);
+      assert.equal(responses.queryCount, requestsBeforeFilter);
       const downloadPromise = page.waitForEvent('download');
       await page.getByRole('button', { name: 'Download source summary' }).click();
       const download = await downloadPromise;
@@ -116,7 +97,7 @@ try {
       assert.equal(exported.layers[0].sources[0].name, 'Fixture source');
       assert.equal(exported.layers[0].coverage.freshness, 'fresh');
       assert.ok(!JSON.stringify(exported).includes('Synthetic fixture'));
-      assert.equal(queryCount, requestsBeforeFilter);
+      assert.equal(responses.queryCount, requestsBeforeFilter);
       await page.getByRole('checkbox', { name: /Emergency services/ }).check();
       await page.getByText('2 of 2 returned layer features').waitFor();
       await page.getByRole('button', { name: /Synthetic clinic.*Healthcare/ }).click();
@@ -154,15 +135,15 @@ try {
       await page.keyboard.press('Escape');
       await page.getByRole('button', { name: /Synthetic clinic.*Healthcare/ }).click();
       const beforeLocate = await boundary.boundingBox();
-      const beforeLocateRequests = queryCount;
+      const beforeLocateRequests = responses.queryCount;
       await page.getByRole('button', { name: 'Locate on map' }).click();
       const afterLocate = await boundary.boundingBox();
       assert.ok(afterLocate.width > beforeLocate.width);
-      assert.equal(queryCount, beforeLocateRequests);
+      assert.equal(responses.queryCount, beforeLocateRequests);
       await page.getByText('Map legend').click();
       await page.getByText(/Dashed outline: approximate geography/).waitFor();
       await page.getByRole('button', { name: 'Recenter area' }).click();
-      const requestsBeforeRefine = queryCount;
+      const requestsBeforeRefine = responses.queryCount;
       const storageBeforeRefine = await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length, writes: window.__storageWrites }));
       await page.getByRole('button', { name: 'Refine returned evidence' }).click();
       await map.scrollIntoViewIfNeeded();
@@ -174,7 +155,7 @@ try {
       assert.equal(await page.getByRole('checkbox', { name: /Healthcare/ }).isDisabled(), true);
       await page.clock.fastForward('30:01');
       await page.getByText(/Temporary refinement expired/).waitFor();
-      assert.equal(queryCount, requestsBeforeRefine);
+      assert.equal(responses.queryCount, requestsBeforeRefine);
       assert.deepEqual(await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length, writes: window.__storageWrites })), storageBeforeRefine);
       await page.getByText(/Observation freshness: stale/).waitFor();
       const staleDownload = page.waitForEvent('download');
@@ -183,7 +164,7 @@ try {
       assert.equal(staleJson.layers[0].coverage.freshness, 'stale');
       await page.getByRole('button', { name: 'Refresh selected layers' }).click();
       await page.getByText('4 of 4 returned layer features').waitFor();
-      failNext = true;
+      responses.failNext = true;
       await page.getByRole('button', { name: 'Refresh selected layers' }).click();
       await page.getByText('Synthetic refresh failure').waitFor();
       await map.getByText(/Latest layer request failed.*markers shown are from a previous response/).waitFor();
@@ -204,7 +185,7 @@ try {
       assert.equal(await page.getByRole('button', { name: 'Locate on map' }).count(), 0);
       await page.getByText(/Coverage: partial/).waitFor();
       assert.equal(await page.getByRole('link', { name: 'Source PDF, page 3' }).getAttribute('href'), 'https://example.test/report.pdf#page=3');
-      planFailureMode = 'structured';
+      responses.planFailureMode = 'structured';
       await page.getByRole('button', { name: 'Next batch' }).click();
       await page.getByRole('alert').filter({ hasText: 'Batch 2 failed. Showing the last successful batch 1' }).waitFor();
       assert.equal(await page.getByRole('link', { name: 'Source PDF, page 3' }).count(), 1);
@@ -214,7 +195,7 @@ try {
       assert.equal(planJson.planning.status, 'partial');
       assert.deepEqual(planJson.planning.lastAttempt, { batch: 2, status: 'failed' });
       assert.equal(planJson.planning.citations[0].page, 3);
-      planFailureMode = 'http';
+      responses.planFailureMode = 'http';
       const failedHttpResponse = page.waitForResponse((response) => response.url().includes('/api/plans/documents') && response.status() === 503);
       await page.getByRole('button', { name: 'Retry batch 2' }).click();
       await failedHttpResponse;
@@ -224,7 +205,7 @@ try {
       planJson = JSON.parse(await readFile(await (await planDownload).path(), 'utf8'));
       assert.deepEqual(planJson.planning.lastAttempt, { batch: 2, status: 'failed' });
       assert.equal(planJson.planning.citations[0].status, 'proposed');
-      planFailureMode = null;
+      responses.planFailureMode = null;
       await page.getByRole('button', { name: 'Retry batch 2' }).click();
       await page.getByText('Batch 2', { exact: true }).waitFor();
       await page.getByLabel('Search for an area').fill('Test area');
@@ -232,13 +213,13 @@ try {
       await page.getByRole('button', { name: /Test area, India/ }).click();
       await page.getByRole('button', { name: 'Confirm area' }).click();
       assert.equal(await page.getByText('Synthetic plan').count(), 1);
-      const beforePlanExport = planCount;
+      const beforePlanExport = responses.planCount;
       planDownload = page.waitForEvent('download');
       await page.getByRole('button', { name: 'Download source summary' }).click();
       planJson = JSON.parse(await readFile(await (await planDownload).path(), 'utf8'));
       assert.equal(planJson.planning.batch, 2);
       assert.equal(planJson.planning.citations[0].page, 3);
-      assert.equal(planCount, beforePlanExport);
+      assert.equal(responses.planCount, beforePlanExport);
       await page.getByLabel('Search for an area').fill('Changed boundary');
       await page.getByRole('button', { name: 'Search', exact: true }).click();
       await page.getByRole('button', { name: /Changed boundary, India/ }).click();

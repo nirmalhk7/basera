@@ -1,6 +1,6 @@
 import { bboxForGeometry, canonicalAreaGeometry, INDIA_BBOX, isAreaGeometry } from "@/server/geo";
 import { readJsonWithByteLimit } from "@/server/http";
-import { toBoundaryCandidate, type BoundaryProvider, type SearchLocation } from "@/server/boundaries";
+import { coordinatesWithinIndia, toBoundaryCandidate, type BoundaryProvider, type SearchLocation } from "@/server/boundaries";
 import { TtlCache } from "@/server/ttl-cache";
 import type { AreaSearchResult } from "@/types/research";
 
@@ -107,8 +107,7 @@ function normalizeLocation(value: unknown): SearchLocation | null {
   const displayName = optionalString(value.display_name);
   const latitude = Number(value.lat);
   const longitude = Number(value.lon);
-  if (!id || !displayName || !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
-      longitude < INDIA_BBOX[0] || longitude > INDIA_BBOX[2] || latitude < INDIA_BBOX[1] || latitude > INDIA_BBOX[3]) return null;
+  if (!id || !displayName || !coordinatesWithinIndia(longitude, latitude)) return null;
   return { id: id.id, displayName, coordinates: [longitude, latitude] };
 }
 
