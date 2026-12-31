@@ -2,7 +2,7 @@ import React from 'react';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AreaSelection, GeoPosition, LayerQueryResponse, ResearchFeature } from '@/types/research';
+import type { AreaSelection, GeoPosition, LayerQueryRequest, LayerQueryResponse, LayerResult, ResearchFeature } from '@/types/research';
 
 vi.mock('next/dynamic', () => ({
   default: () => function ResearchMapMock({
@@ -32,6 +32,7 @@ vi.mock('next/dynamic', () => ({
 }));
 
 import { ResearchWorkspace } from '@/components/research/ResearchWorkspace';
+import { ResearchLayerCache } from '@/components/research/researchLayerQuery';
 
 const area: AreaSelection = {
   id: 'osm:relation/123',
@@ -43,6 +44,11 @@ const area: AreaSelection = {
   source: { name: 'Nominatim', url: 'https://nominatim.openstreetmap.org/' },
   geometry: { type: 'Polygon', coordinates: [[[73.7, 18.4], [73.9, 18.4], [73.9, 18.6], [73.7, 18.4]]] },
   bbox: [73.7, 18.4, 73.9, 18.6]
+};
+
+const revisedArea: AreaSelection = {
+  ...area, bbox: [73.72, 18.42, 73.88, 18.58],
+  geometry: { type: 'Polygon', coordinates: [[[73.72, 18.42], [73.88, 18.42], [73.88, 18.58], [73.72, 18.42]]] },
 };
 
 const points: readonly GeoPosition[] = [[73.75, 18.45], [73.86, 18.46], [73.82, 18.49], [73.87, 18.55]];
@@ -81,7 +87,7 @@ function errorResponse(error: unknown): Response {
 }
 
 function layerResponse(
-  layerId: 'healthcare' | 'flood',
+  layerId: 'healthcare' | 'roads' | 'flood',
   features: readonly ResearchFeature[],
   level: 'available' | 'unavailable',
   responseArea: AreaSelection = area
@@ -107,6 +113,18 @@ function layerResponse(
     providerOutcomes: [],
     generatedAt: '2026-07-26T12:00:00.000Z'
   };
+}
+
+function retryableFailure(layer: LayerResult): LayerResult {
+  return {
+    ...layer, features: [],
+    coverage: { ...layer.coverage, level: 'failed', message: 'Synthetic provider failure', sourcesSucceeded: [], retryable: true },
+  };
+}
+
+function requestedLayers(fetchMock: ReturnType<typeof vi.fn>) {
+  return fetchMock.mock.calls.filter(([input]) => input === '/api/layers/query')
+    .map(([, init]) => (JSON.parse(init.body) as LayerQueryRequest).layerIds);
 }
 
 async function searchAndConfirm() {
@@ -331,12 +349,119 @@ describe('ResearchWorkspace orchestration', () => {
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
+  it('retries Healthcare without refetching healthy Roads and still refreshes both on demand', async () => {
+    const road = { ...feature, layerId: 'roads' as const, title: 'Original road' };
+    const roads = layerResponse('roads', [road], 'available');
+    const refreshed = layerResponse('roads', [{ ...road, title: 'Refreshed road' }], 'available');
+    const healthcare = layerResponse('healthcare', [feature], 'available');
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ results: [area] }))
+      .mockResolvedValueOnce(jsonResponse({ layers: [] }))
+      .mockResolvedValueOnce(jsonResponse(roads))
+      .mockResolvedValueOnce(jsonResponse({ ...healthcare, layers: [retryableFailure(healthcare.layers[0])] }))
+      .mockResolvedValueOnce(jsonResponse(healthcare))
+      .mockResolvedValueOnce(jsonResponse({ ...roads, layers: [...refreshed.layers, ...healthcare.layers] }));
+    render(<ResearchWorkspace />);
+    await searchAndConfirm();
+    const roadControl = screen.getByRole('checkbox', { name: /Road network/i });
+    const healthControl = screen.getByRole('checkbox', { name: /Healthcare/i });
+    fireEvent.click(roadControl);
+    await screen.findByRole('button', { name: /Original road/ });
+    fireEvent.click(healthControl);
+    await screen.findAllByText('Synthetic provider failure', { exact: false });
+
+    fireEvent.click(healthControl);
+    fireEvent.click(healthControl);
+    await screen.findByRole('button', { name: /Live care facility/ });
+    expect(roadControl).toBeChecked();
+    expect(healthControl).toBeChecked();
+    expect(screen.getByRole('button', { name: /Original road/ })).toBeInTheDocument();
+    expect(screen.queryByText('Synthetic provider failure', { exact: false })).not.toBeInTheDocument();
+    expect(requestedLayers(fetchMock)).toEqual([['roads'], ['healthcare'], ['healthcare']]);
+
+    click('Refresh selected layers');
+    expect(requestedLayers(fetchMock).at(-1)).toEqual(['roads', 'healthcare']);
+    await screen.findByRole('button', { name: /Refreshed road/ });
+    expect(screen.queryByText('Original road')).not.toBeInTheDocument();
+  });
+
+  it('ignores a late aborted layer reply and does not cache its evidence', async () => {
+    const road = { ...feature, layerId: 'roads' as const, title: 'Original road' };
+    const roads = layerResponse('roads', [road], 'available');
+    const oldHealth = layerResponse('healthcare', [{ ...feature, title: 'Abandoned report' }], 'available');
+    let finishOld!: (response: Response) => void;
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ results: [area] }))
+      .mockResolvedValueOnce(jsonResponse({ layers: [] }))
+      .mockResolvedValueOnce(jsonResponse(roads))
+      .mockImplementationOnce(() => new Promise<Response>(resolve => { finishOld = resolve; }))
+      .mockResolvedValueOnce(jsonResponse(layerResponse('healthcare', [feature], 'available')));
+    render(<ResearchWorkspace />);
+    await searchAndConfirm();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Road network/i }));
+    await screen.findByRole('button', { name: /Original road/ });
+    const healthControl = screen.getByRole('checkbox', { name: /Healthcare/i });
+    fireEvent.click(healthControl);
+    await waitFor(() => expect(finishOld).toBeDefined());
+    fireEvent.click(healthControl);
+    expect(fetchMock.mock.calls[3][1].signal.aborted).toBe(true);
+
+    fireEvent.click(healthControl);
+    await screen.findByRole('button', { name: /Live care facility/ });
+    await act(async () => finishOld(jsonResponse(oldHealth)));
+    expect(screen.getByRole('button', { name: /Original road/ })).toBeInTheDocument();
+    expect(screen.queryByText('Abandoned report')).not.toBeInTheDocument();
+    fireEvent.click(healthControl);
+    fireEvent.click(healthControl);
+    expect(await screen.findByRole('button', { name: /Live care facility/ })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+
+  it('fetches selected layers on the new boundary before combining evidence', async () => {
+    const road = { ...feature, layerId: 'roads' as const, title: 'Old boundary road' };
+    const newRoad = { ...road, title: 'New boundary road' };
+    const healthResponse = layerResponse('healthcare', [feature], 'available', revisedArea);
+    const updatedRoad = layerResponse('roads', [newRoad], 'available', revisedArea);
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ results: [area] }))
+      .mockResolvedValueOnce(jsonResponse({ layers: [] }))
+      .mockResolvedValueOnce(jsonResponse(layerResponse('roads', [road], 'available')))
+      .mockResolvedValueOnce(jsonResponse(healthResponse))
+      .mockResolvedValueOnce(jsonResponse({ ...healthResponse, layers: [...updatedRoad.layers, ...healthResponse.layers] }));
+    render(<ResearchWorkspace />);
+    await searchAndConfirm();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Road network/i }));
+    await screen.findByRole('button', { name: /Old boundary road/ });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Healthcare/i }));
+    await screen.findByRole('button', { name: /New boundary road/ });
+    expect(screen.queryByText('Old boundary road')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Mapped boundary')).toHaveTextContent('73.72,18.42,73.88,18.58');
+    expect(requestedLayers(fetchMock)).toEqual([['roads'], ['healthcare'], ['roads', 'healthcare']]);
+  });
+
+  it('evicts old geometry even if the full fallback request fails', async () => {
+    const cache = new ResearchLayerCache();
+    const roadRequest: LayerQueryRequest = { areaId: area.id, mode: 'current', layerIds: ['roads'] };
+    const older = layerResponse('roads', [], 'available');
+    const newer = layerResponse('roads', [], 'available', revisedArea);
+    cache.store(roadRequest, area, older.layers);
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(layerResponse('healthcare', [feature], 'available', revisedArea)))
+      .mockResolvedValueOnce(errorResponse('Boundary reload failed'))
+      .mockResolvedValueOnce(jsonResponse(newer));
+    const { signal } = new AbortController();
+    await expect(cache.query({ ...roadRequest, layerIds: ['roads', 'healthcare'] }, signal)).rejects.toThrow('Boundary reload failed');
+    await expect(cache.query(roadRequest, signal)).resolves.toMatchObject({ area: revisedArea, fetched: newer.layers });
+    expect(requestedLayers(fetchMock)).toEqual([['healthcare'], ['roads', 'healthcare'], ['roads']]);
+  });
+
   it('hides an unchecked layer even when refreshing the remaining layers fails', async () => {
+    const roads = layerResponse('roads', [], 'unavailable');
     fetchMock
       .mockResolvedValueOnce(jsonResponse({ results: [area] }))
       .mockResolvedValueOnce(jsonResponse({ layers: [] }))
       .mockResolvedValueOnce(jsonResponse(layerResponse('healthcare', [feature], 'available')))
-      .mockResolvedValueOnce(jsonResponse(layerResponse('healthcare', [feature], 'available')))
+      .mockResolvedValueOnce(jsonResponse({ ...roads, layers: [retryableFailure(roads.layers[0])] }))
       .mockResolvedValueOnce(errorResponse('Road source unavailable'));
     render(<ResearchWorkspace />);
 

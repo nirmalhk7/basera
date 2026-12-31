@@ -27,3 +27,10 @@ export function checkLayerArea(payload: LayerQueryResponse, request: LayerQueryR
     throw new Error('Layer response does not match the selected area or mode.');
   }
 }
+
+export function hasSameBoundary(left: AreaSelection, right: AreaSelection): boolean {
+  return left.id === right.id &&
+    left.bbox.every((coordinate, index) => coordinate === right.bbox[index]) &&
+    left.geometry.type === right.geometry.type &&
+    JSON.stringify(left.geometry.coordinates) === JSON.stringify(right.geometry.coordinates);
+}

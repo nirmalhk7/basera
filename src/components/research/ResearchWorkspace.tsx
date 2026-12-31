@@ -10,7 +10,6 @@ import type {
   LayerCoverage,
   LayerId,
   LayerQueryRequest,
-  LayerQueryResponse,
   ResearchFeature,
   ResearchMode
 } from '@/types/research';
@@ -30,7 +29,8 @@ import { useWorkspaceSearch } from './useWorkspaceSearch';
 import { useTemporaryScopeExpiry } from './useTemporaryScopeExpiry';
 import { LayerFreshness } from './LayerFreshness';
 import { useAreaLayerCatalog } from './useAreaLayerCatalog';
-import { checkLayerArea } from './areaResponse';
+import { hasSameBoundary } from './areaResponse';
+import { ResearchLayerCache } from './researchLayerQuery';
 
 const ResearchMap = dynamic(() => import('./ResearchMap').then((module) => module.ResearchMap), {
   ssr: false,
@@ -45,12 +45,6 @@ type ModeData<T> = Record<ResearchMode, T>;
 
 const initialFeatures: ModeData<readonly ResearchFeature[]> = { current: [], future: [] };
 const initialCoverage: ModeData<Record<string, LayerCoverageView>> = { current: {}, future: {} };
-type CachedLayerData = {
-  readonly features: readonly ResearchFeature[];
-  readonly coverage: Record<string, LayerCoverageView>;
-  readonly expiresAt: number;
-};
-
 function coverageViews(layers: readonly { coverage: LayerCoverage }[]): Record<string, LayerCoverageView> {
   return Object.fromEntries(layers.map((layer) => [layer.coverage.layerId, {
     level: layer.coverage.level,
@@ -58,21 +52,6 @@ function coverageViews(layers: readonly { coverage: LayerCoverage }[]): Record<s
     truncated: layer.coverage.truncated, generatedAt: layer.coverage.generatedAt,
     sourcesChecked: layer.coverage.sourcesChecked, sourcesSucceeded: layer.coverage.sourcesSucceeded
   }]));
-}
-
-async function layerRequestError(response: Response): Promise<string> {
-  const payload: unknown = await response.json().catch(() => null);
-  if (payload && typeof payload === 'object' && typeof (payload as { error?: unknown }).error === 'string') {
-    return (payload as { error: string }).error;
-  }
-  return 'Layer research request failed.';
-}
-
-function hasSameBoundary(left: AreaSelection, right: AreaSelection): boolean {
-  return left.id === right.id &&
-    left.bbox.every((coordinate, index) => coordinate === right.bbox[index]) &&
-    left.geometry.type === right.geometry.type &&
-    JSON.stringify(left.geometry.coordinates) === JSON.stringify(right.geometry.coordinates);
 }
 
 export function ResearchWorkspace() {
@@ -98,7 +77,7 @@ export function ResearchWorkspace() {
   const [locateRequest, setLocateRequest] = useState<{ feature: ResearchFeature; sequence: number } | null>(null);
   const [selectedFeature, setSelectedFeature] = useState<ResearchFeature | null>(null);
   const layerAbortRef = useRef<AbortController | null>(null);
-  const layerCacheRef = useRef(new Map<string, CachedLayerData>());
+  const layerCacheRef = useRef(new ResearchLayerCache());
   const confirmedAreaId = confirmedArea?.id ?? null;
   const researchArea = confirmedAreaId === 'local:session' ? null : confirmedArea;
 
@@ -202,42 +181,20 @@ export function ResearchWorkspace() {
     const controller = new AbortController();
     layerAbortRef.current = controller;
     const request: LayerQueryRequest = { areaId: confirmedAreaId, mode, layerIds };
-    const cacheKey = [confirmedAreaId, mode, [...layerIds].sort().join(','), 'catalog-v1'].join('|');
-    const cached = layerCacheRef.current.get(cacheKey);
-    if (cached && cached.expiresAt <= Date.now()) layerCacheRef.current.delete(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) {
-      setFeaturesByMode((previous) => ({ ...previous, [mode]: cached.features }));
-      setCoverageByMode((previous) => ({ ...previous, [mode]: cached.coverage }));
-      setLayerError(null);
-      setLoadingLayerIds([]);
-      return () => controller.abort();
-    }
 
     void (async () => {
       setLayerError(null);
       try {
-        const response = await fetch('/api/layers/query', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(request),
-          signal: controller.signal
-        });
-        if (!response.ok) throw new Error(await layerRequestError(response));
-        const payload = await response.json() as LayerQueryResponse;
+        const { area, layers, fetched } = await layerCacheRef.current.query(request, controller.signal);
         if (controller.signal.aborted) return;
-        checkLayerArea(payload, request);
-        const features = payload.layers.flatMap((layer) => layer.features);
-        const coverage = coverageViews(payload.layers);
+        if (area) {
+          adoptLayerBoundary(area);
+          layerCacheRef.current.store(request, area, fetched);
+        }
+        const features = layers.flatMap((layer) => layer.features);
+        const coverage = coverageViews(layers);
         setLayerError(null);
         setQueryFailure(null);
-        adoptLayerBoundary(payload.area);
-        if (payload.layers.every(({ coverage: layerCoverage }) => !layerCoverage.retryable)) {
-          if (layerCacheRef.current.size >= 20 && !layerCacheRef.current.has(cacheKey)) {
-            const oldest = layerCacheRef.current.keys().next().value;
-            if (oldest) layerCacheRef.current.delete(oldest);
-          }
-          layerCacheRef.current.set(cacheKey, { features, coverage, expiresAt: Date.now() + 30_000 });
-        }
         setFeaturesByMode((previous) => ({ ...previous, [mode]: features }));
         setCoverageByMode((previous) => ({ ...previous, [mode]: coverage }));
       } catch (error) {
