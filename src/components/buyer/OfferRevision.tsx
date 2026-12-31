@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { OfferWingRow } from './OfferWingRow';
+import type { FlatAssessment } from './PreVisitSummary';
 import { phaseMatches, stages } from '@/domain/shortlist';
 import { compareOfferSubjects, lookupLabels, offerSubjects, type Flat, type ScopeChange } from '@/domain/shortlistOffer';
 
@@ -30,10 +31,10 @@ function sourceDetails(flat: Flat) {
       registry.record.project,
       registry.record.promoter,
       registry.reference,
-      registry.checked,
+      registry.checked && `Reported registry check date: ${registry.checked}`,
       `Progress or occupancy: ${stages[phase.stage]}, ${phaseMatches[phase.match]}`,
       phase.reference,
-      phase.checked,
+      phase.checked && `Reported phase check date: ${phase.checked}`,
     ],
     parcel: [parcel.source, parcel.checked],
     station: [
@@ -51,8 +52,8 @@ function subjectLabel(parts: readonly string[]) {
   return parts.map((part) => part.trim() || 'Not entered').join(' · ');
 }
 
-export function OfferRevision({ label, baseline, revised, onDiscard }: {
-  label: string; baseline: Flat; revised: Flat; onDiscard: () => void;
+export function OfferRevision({ label, baseline, savedAssessment, revised, onDiscard }: {
+  label: string; baseline: Flat; savedAssessment: FlatAssessment; revised: Flat; onDiscard: () => void;
 }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => headingRef.current?.focus(), []);
@@ -60,6 +61,11 @@ export function OfferRevision({ label, baseline, revised, onDiscard }: {
   const originalSubjects = offerSubjects(baseline);
   const revisedSubjects = offerSubjects(revised);
   const sources = sourceDetails(baseline);
+  const assessments = {
+    phase: [`Saved registry assessment: ${savedAssessment.registry.status}`, `Saved phase assessment: ${savedAssessment.phase.status}`],
+    parcel: [],
+    station: [`Saved transit assessment: ${savedAssessment.transit.status}`],
+  };
   return <section aria-labelledby="offer-revision" className="mt-5 rounded-xl border border-slate-700 bg-slate-900 p-3 sm:p-4 print:mt-3 print:p-2">
     <h2 ref={headingRef} id="offer-revision" tabIndex={-1} className="text-lg font-semibold">{label} revised offer</h2>
     <p className="mt-2 text-sm text-slate-300">
@@ -76,7 +82,8 @@ export function OfferRevision({ label, baseline, revised, onDiscard }: {
           <th scope="row" className="py-2 pr-1.5 align-top [overflow-wrap:anywhere]">{checkNames[key]}</th>
           <td className="px-1.5 py-2 align-top [overflow-wrap:anywhere]">
             <p>{subjectLabel(originalSubjects[key])}</p>
-            <p className="mt-1 text-slate-400">{sources[key].filter(Boolean).join(' · ') || 'No saved source details'}</p>
+            {assessments[key].map((assessment) => <p key={assessment} className="mt-1 font-medium text-amber-200">{assessment}</p>)}
+            <p className="mt-1 text-slate-400">Reported entries: {sources[key].filter(Boolean).join(' · ') || 'None'}</p>
           </td>
           <td className="px-1.5 py-2 align-top [overflow-wrap:anywhere]">
             <p>{subjectLabel(revisedSubjects[key])}</p>

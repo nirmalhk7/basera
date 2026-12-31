@@ -99,7 +99,8 @@ async function checkRevision(page, first, second) {
   assert.equal(await revision.getByText('Subject changed').count(), 3);
   await page.emulateMedia({ media: 'print' });
   await revision.getByText('Another station', { exact: true }).waitFor();
-  await revision.getByText('Phase C', { exact: false }).waitFor();
+  const revisedPhase = revision.getByRole('row', { name: /Registered phase/ }).getByRole('cell').nth(1);
+  await revisedPhase.getByText('Phase C · P123 · Example Ltd', { exact: true }).waitFor();
   await page.emulateMedia({ media: 'screen' });
 
   const discard = page.getByRole('button', { name: 'Discard saved offer' });

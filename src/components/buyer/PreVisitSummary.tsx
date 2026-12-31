@@ -1,5 +1,6 @@
 type SummaryItem = { status: string; next: string };
-type Summary = { label: string; registry: SummaryItem; phase: SummaryItem; transit: SummaryItem };
+export type FlatAssessment = { registry: SummaryItem; phase: SummaryItem; transit: SummaryItem };
+type Summary = FlatAssessment & { label: string };
 
 const checks = [
   ['registry', 'Registration and phase'],

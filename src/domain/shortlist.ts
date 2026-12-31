@@ -25,8 +25,22 @@ function isDate(value: string): boolean {
   return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === value;
 }
 
+const puneCalendar = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata',
+  calendar: 'iso8601',
+  numberingSystem: 'latn',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+function puneToday(): string {
+  const { year, month, day } = Object.fromEntries(puneCalendar.formatToParts(new Date()).map(({ type, value }) => [type, value]));
+  return `${year}-${month}-${day}`;
+}
+
 export function isCheckedDate(value: string): boolean {
-  return isDate(value) && value <= new Date().toISOString().slice(0, 10);
+  return isDate(value) && value <= puneToday();
 }
 
 export function isTransitStale(value: Readonly<TransitEvidence>): boolean {

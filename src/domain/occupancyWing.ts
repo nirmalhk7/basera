@@ -4,7 +4,7 @@ export function normalizeWing(value = ''): string {
 
 // Accept a single label, optionally prefixed with its building type. Lists and ranges need a manual check.
 const singleIdentifier = /^(?:(?:building|block|tower|wing) )?[\p{L}\p{N}]+$/u;
-const unspecified = /^(?:(?:building|block|tower|wing) )?(?:unknown|unclear|unsure|unspecified|unavailable|pending|tbd|na|nil|none|all|both|various|several|multiple|buildings?|blocks?|towers?|wings?)$/u;
+const unspecified = /^(?:(?:building|block|tower|wing) )?(?:unknown|unclear|unsure|unconfirmed|unverified|tbc|unspecified|unavailable|pending|tbd|na|nil|none|all|both|various|several|multiple|buildings?|blocks?|towers?|wings?)$/u;
 
 function isSingleWing(value: string): boolean {
   return singleIdentifier.test(value) && !unspecified.test(value);

@@ -85,3 +85,29 @@ it('keeps independently entered station and parcel sources outside revision mode
   expect(source).toHaveValue('https://example.org/station');
   expect(sheet).toHaveValue('Parcel sheet');
 });
+
+it('keeps the assessment made when the offer was saved after the current check date is corrected', () => {
+  render(<Shortlist />);
+  const { flat, listing } = card('Flat 1');
+  enter(listing.getByLabelText('Registration number'), 'P123');
+  enter(listing.getByLabelText('Registered project or phase name'), 'Synthetic Phase');
+  enter(listing.getByLabelText('Promoter legal name'), 'Example Ltd');
+  enter(flat.getByLabelText('Offered flat stage'), 'ready');
+  enter(flat.getByLabelText('Document coverage'), 'same');
+  enter(flat.getByLabelText('Phase document reference'), 'OC-SAVED-FUTURE');
+  enter(flat.getByLabelText('Phase document date checked'), '2099-01-01');
+  fireEvent.click(flat.getByRole('button', { name: 'Save offer before revision' }));
+
+  enter(flat.getByLabelText('Phase document date checked'), '2025-10-04');
+  const current = within(screen.getByRole('table', { name: 'What to check before visiting' }));
+  expect(current.getByText('Phase document reported')).toBeInTheDocument();
+  expect(current.queryByText('Phase evidence incomplete')).not.toBeInTheDocument();
+  const revision = within(screen.getByRole('table', { name: 'Flat 1 revised offer' }));
+  const [historical, revised] = within(revision.getByRole('row', { name: /Registered phase/ })).getAllByRole('cell');
+  expect(historical).toHaveTextContent('Saved phase assessment: Phase evidence incomplete');
+  expect(historical).toHaveTextContent('Reported phase check date: 2099-01-01');
+  expect(revised).not.toHaveTextContent(/2099-01-01|Phase evidence incomplete/);
+  fireEvent.click(screen.getByRole('button', { name: 'Discard saved offer' }));
+  expect(screen.queryByText(/2099-01-01/)).not.toBeInTheDocument();
+  expect(current.getByText('Phase document reported')).toBeInTheDocument();
+});
