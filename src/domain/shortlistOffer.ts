@@ -1,3 +1,4 @@
+import { normalizeWing } from './occupancyWing';
 import { blankProject, type LookupStatus, type ProjectDetails } from './buyerEvidence';
 import { blankPhaseEvidence, blankTransit, type PhaseEvidence, type TransitEvidence } from './shortlist';
 
@@ -11,7 +12,7 @@ export type Registry = {
 
 export type Transit = { station: string; proximity: string; operatorStation: string; operator: string; evidence: TransitEvidence };
 export type Parcel = { reference: string; source: string; checked: string };
-export type Flat = { registry: Registry; phase: PhaseEvidence; transit: Transit; parcel: Parcel; question: string };
+export type Flat = { registry: Registry; phase: PhaseEvidence; transit: Transit; parcel: Parcel; question: string; offeredWing?: string };
 
 export const lookupLabels: Record<LookupStatus, string> = {
   'not-checked': 'Not checked',
@@ -109,10 +110,15 @@ export function startOfferRevision(flat: Flat): Flat {
   });
 }
 
+export function recheckOccupancyWing(previous: Flat, next: Flat): Flat {
+  if (next.phase.stage !== 'ready' || normalizeWing(previous.offeredWing) === normalizeWing(next.offeredWing)) return next;
+  return { ...next, phase: { ...blankPhaseEvidence, stage: next.phase.stage } };
+}
+
 export function updateRevisedOffer(previous: Flat, next: Flat): Flat {
   const before = normalizedSubjects(previous);
   const after = normalizedSubjects(next);
-  return retainScopedEvidence(next, {
+  return retainScopedEvidence(recheckOccupancyWing(previous, next), {
     phase: sameParts(before.phase, after.phase),
     parcel: sameParts(before.parcel, after.parcel),
     station: sameParts(before.station, after.station),

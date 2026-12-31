@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'react';
+import { OfferWingRow } from './OfferWingRow';
 import { phaseMatches, stages } from '@/domain/shortlist';
 import { compareOfferSubjects, lookupLabels, offerSubjects, type Flat, type ScopeChange } from '@/domain/shortlistOffer';
 
 const checkNames = {
-  phase: 'Registration, progress and occupancy',
+  phase: 'Registered phase',
   parcel: 'Parcel applicability',
   station: 'Transit claim',
 } as const;
@@ -83,6 +84,7 @@ export function OfferRevision({ label, baseline, revised, onDiscard }: {
             <p className="mt-1 text-slate-300">{scopes[key] === 'same' ? 'Review earlier findings and gaps for this subject.' : scopeActions[key]}</p>
           </td>
         </tr>)}
+        <OfferWingRow saved={baseline} current={revised} />
       </tbody>
     </table>
     <button type="button" onClick={onDiscard} className="mt-3 text-sm text-cyan-300 underline print:hidden">Discard saved offer</button>

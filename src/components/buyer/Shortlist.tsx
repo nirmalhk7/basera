@@ -3,12 +3,13 @@
 import { useState } from 'react';
 import { blankProject, compareBuyerEvidence, fields, MAHARERA_PORTAL, type LookupStatus } from '@/domain/buyerEvidence';
 import {
-  assessTransit, blankPhaseEvidence, isTransitStale, phaseAction, phaseMatches,
-  puneTransitSources, registryAction, stages, transitActions, type PhaseEvidence, type TransitEvidence,
+  assessTransit, isTransitStale, phaseAction,
+  puneTransitSources, registryAction, transitActions, type TransitEvidence,
 } from '@/domain/shortlist';
 import { PreVisitSummary } from './PreVisitSummary';
+import { PhaseFields } from './PhaseFields';
 import { OfferRevision } from './OfferRevision';
-import { blankFlat, lookupLabels, startOfferRevision, updateRevisedOffer, type Flat, type Parcel, type Registry, type Transit } from '@/domain/shortlistOffer';
+import { blankFlat, lookupLabels, recheckOccupancyWing, startOfferRevision, updateRevisedOffer, type Flat, type Parcel, type Registry, type Transit } from '@/domain/shortlistOffer';
 import { ShortlistField, ShortlistNotes, ShortlistSelect } from './ShortlistField';
 
 const transitStates = { unknown: 'Unknown', operating: 'Operating', planned: 'Planned' } as const;
@@ -41,17 +42,6 @@ function RegistryFields({ value, update }: { value: Registry; update: (value: Re
     <ShortlistField label="Registry page or filing reference" value={value.reference} update={(reference) => update({ ...value, reference })} />
     <ShortlistField label="Registry date checked" type="date" value={value.checked} update={(checked) => update({ ...value, checked })} />
     <p role="status" className="mt-3 text-sm text-amber-200">Registry: {comparison.outcome}. {comparison.comparison.map((item) => `${item.label}: ${item.status}`).join(' · ')}</p>
-  </fieldset>;
-}
-
-function PhaseFields({ value, update }: { value: PhaseEvidence; update: (value: PhaseEvidence) => void }) {
-  return <fieldset className="mt-5 print:mt-3">
-    <legend className="font-semibold">Progress or occupancy evidence</legend>
-    <ShortlistSelect label="Offered flat stage" value={value.stage} options={stages} update={(stage) => update({ ...blankPhaseEvidence, stage })} />
-    <p className="mt-2 text-xs leading-5 text-slate-400">For an under-construction flat, look for the latest progress filing. For a flat advertised as ready to move, ask for the occupancy certificate that covers the offered building or phase.</p>
-    <ShortlistSelect label="Document coverage" value={value.match} options={phaseMatches} update={(match) => update({ ...value, match })} />
-    <ShortlistField label="Phase document reference" value={value.reference} maxLength={500} update={(reference) => update({ ...value, reference })} />
-    <ShortlistField label="Phase document date checked" type="date" value={value.checked} update={(checked) => update({ ...value, checked })} />
   </fieldset>;
 }
 
@@ -108,7 +98,7 @@ function Card({ label, value, change, onClear, onSaveOffer }: {
     <p className="mt-1 text-xs text-slate-400">Coverage: the details you enter for this flat. Basera makes no registry, transit, parcel or distance lookup.</p>
     {onSaveOffer && <button id={`save-offer-${label.replace(' ', '-')}`} type="button" onClick={onSaveOffer} className="mt-3 text-sm text-cyan-300 underline print:hidden">Save offer before revision</button>}
     <RegistryFields value={value.registry} update={(registry) => change({ ...value, registry })} />
-    <PhaseFields value={value.phase} update={(phase) => change({ ...value, phase })} />
+    <PhaseFields value={value.phase} offeredWing={value.offeredWing} update={(phase) => change({ ...value, phase })} updateOfferedWing={(offeredWing) => change({ ...value, offeredWing })} />
     <ParcelFields value={value.parcel} update={(parcel) => change({ ...value, parcel })} />
     <TransitFields value={value.transit} update={(transit) => change({ ...value, transit })} />
     <ShortlistNotes label="Unresolved questions" value={value.question} update={(question) => change({ ...value, question })} />
@@ -142,13 +132,13 @@ export function Shortlist() {
   function updateFlat(index: number, next: Flat) {
     replaceFlat(index, (previous) => {
       const editingListing = previous.registry.claim !== next.registry.claim;
-      return editingListing || revision?.index === index ? updateRevisedOffer(previous, next) : next;
+      return editingListing || revision?.index === index ? updateRevisedOffer(previous, next) : recheckOccupancyWing(previous, next);
     });
   }
-  const summary = flats.map(({ registry, phase, transit }, index) => ({
+  const summary = flats.map(({ registry, phase, transit, offeredWing }, index) => ({
     label: `Flat ${index + 1}`,
     registry: registryAction(registry.lookup, registryComparison(registry), registry.reference, registry.checked),
-    phase: phaseAction(phase),
+    phase: phaseAction(phase, offeredWing),
     transit: transitSummary(transit),
   }));
   return <>

@@ -1,4 +1,5 @@
 import type { compareBuyerEvidence, LookupStatus } from './buyerEvidence';
+import { compareOccupancyWings, wingStatuses } from './occupancyWing';
 
 export type TransitState = 'unknown' | 'operating' | 'planned';
 export type TransitEvidence = {
@@ -73,7 +74,7 @@ export const phaseMatches = {
 } as const;
 export type PhaseMatch = keyof typeof phaseMatches;
 
-export type PhaseEvidence = { stage: Stage; match: PhaseMatch; reference: string; checked: string };
+export type PhaseEvidence = { stage: Stage; match: PhaseMatch; reference: string; checked: string; documentWing?: string };
 export const blankPhaseEvidence: PhaseEvidence = { stage: 'unknown', match: 'unknown', reference: '', checked: '' };
 
 type Action = { status: string; next: string };
@@ -105,8 +106,16 @@ const phaseDocuments = {
   ready: 'occupancy certificate for the offered building or phase',
 } as const;
 
-export function phaseAction({ stage, match, reference, checked }: Readonly<PhaseEvidence>): Action {
+function occupancyWingAction(offeredWing?: string, documentWing?: string): Action | undefined {
+  const comparison = compareOccupancyWings(offeredWing, documentWing);
+  if (comparison === 'mismatch') return { status: wingStatuses.mismatch, next: 'Ask for the certificate that names the offered building or wing.' };
+  if (comparison === 'unresolved') return { status: wingStatuses.unresolved, next: 'Confirm the exact building or wing in the offer and on the certificate.' };
+}
+
+export function phaseAction({ stage, match, reference, checked, documentWing }: Readonly<PhaseEvidence>, offeredWing?: string): Action {
   if (stage === 'unknown') return { status: 'Stage unknown', next: 'Ask if the offered flat is under construction or advertised as ready to move.' };
+  const wing = stage === 'ready' ? occupancyWingAction(offeredWing, documentWing) : undefined;
+  if (wing) return wing;
   const document = phaseDocuments[stage];
   if (match === 'different') return { status: 'Document scope unresolved', next: `Ask for the ${document} and confirm it covers the offered flat.` };
   if (match === 'unknown' || !reference.trim() || !isCheckedDate(checked)) {
