@@ -22,9 +22,9 @@ import { DevelopmentEvidenceControls } from './DevelopmentEvidenceControls';
 import type { PlanningSummary } from '@/domain/planningSummary';
 import { BengaluruDocuments } from './BengaluruDocuments';
 import { resolvePlanArea } from '@/domain/planArea.mjs';
-import { refineFeatures } from '@/domain/refinement';
+import { useWorkspaceEvidence } from './useWorkspaceEvidence';
 import { evidenceExport } from '@/domain/evidenceExport';
-import { canMapFeature, developmentStages, evidenceForStage, type DevelopmentStage } from '@/domain/neighborhoodEvidence';
+import { developmentStages, type DevelopmentStage } from '@/domain/neighborhoodEvidence';
 import { useBoundaryDraft } from './useBoundaryDraft';
 import { useWorkspaceSearch } from './useWorkspaceSearch';
 import { useTemporaryScopeExpiry } from './useTemporaryScopeExpiry';
@@ -266,11 +266,8 @@ export function ResearchWorkspace() {
 
   const activeLayers = selectedLayerIds[mode];
   const coverage = coverageByMode[mode];
-  const parentFeatures = featuresByMode[mode].filter(({ layerId }) => activeLayers.includes(layerId));
-  const activeFeatures = refinement ? refineFeatures(parentFeatures, refinement.geometry) : parentFeatures;
-  const stageEvidence = stage ? evidenceForStage(activeFeatures, stage) : null;
-  const featuresOnMap = stageEvidence?.onMap ?? activeFeatures.filter(canMapFeature);
-  const visibleFeatures = stageEvidence ? [...stageEvidence.onMap, ...stageEvidence.offMap] : activeFeatures;
+  const { parentFeatures, activeFeatures, stageEvidence, featuresOnMap, visibleFeatures } =
+    useWorkspaceEvidence(featuresByMode[mode], activeLayers, refinement, stage);
   const bengaluruFuture = researchArea && mode === 'future' && resolvePlanArea(researchArea.name) === 'bengaluru';
   const planning = bengaluruFuture ? planSummary : undefined;
   const hasExportContent = activeLayers.length > 0 || Boolean(planning && planning.status !== 'unchecked');

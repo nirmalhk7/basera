@@ -134,12 +134,14 @@ try {
       }
       await page.keyboard.press('Escape');
       await page.getByRole('button', { name: /Synthetic clinic.*Healthcare/ }).click();
+      const selectedMarker = await map.locator('path[stroke="#fb7185"][stroke-width="4"]').elementHandle();
       const beforeLocate = await boundary.boundingBox();
       const beforeLocateRequests = responses.queryCount;
       await page.getByRole('button', { name: 'Locate on map' }).click();
       const afterLocate = await boundary.boundingBox();
       assert.ok(afterLocate.width > beforeLocate.width);
       assert.equal(responses.queryCount, beforeLocateRequests);
+      assert.ok(await selectedMarker.evaluate(marker => marker.isConnected), 'Locating unchanged evidence rebuilt its marker');
       await page.getByText('Map legend').click();
       await page.getByText(/Dashed outline: approximate geography/).waitFor();
       await page.getByRole('button', { name: 'Recenter area' }).click();
