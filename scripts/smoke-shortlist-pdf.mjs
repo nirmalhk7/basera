@@ -22,7 +22,12 @@ try {
         const name=longFields ? `Flat${index}Start` + 'P'.repeat(139) + `End${index}` : `ShortPhase${index}`;
         const prefix=`https://example.org/Flat${index}Start/`;
         const url=longFields ? prefix + 'z'.repeat(235-prefix.length-5) + `/End${index}` : `https://example.org/short${index}`;
-        await flat.getByRole('group',{name:'Listing says'}).getByLabel('Registered project or phase name').fill(name);
+        const listing = flat.getByRole('group', { name: 'Listing says' });
+        await listing.getByLabel('Registered project or phase name').fill(name);
+        if (fixture === 'revision' && index === 1) {
+          await listing.getByLabel('Registration number').fill('PuneRegistrationA');
+          await listing.getByLabel('Promoter legal name').fill('SamplePromoterA');
+        }
         const recordName=longFields ? `Record${index}Start` + 'R'.repeat(137) + `End${index}` : `ShortRecord${index}`;
         await flat.getByRole('group',{name:'Official record you found'}).getByLabel('Registered project or phase name').fill(recordName);
         await flat.getByLabel('Registry lookup').selectOption('record-found');
@@ -33,8 +38,8 @@ try {
         await flat.getByLabel('Document coverage').selectOption(index === 1 ? 'same' : 'different');
         await flat.getByLabel('Phase document reference').fill(reference + '-Phase');
         await flat.getByLabel('Phase document date checked').fill(new Date().toISOString().slice(0,10));
-        await flat.getByLabel('Operator source URL').fill(url);
         await flat.getByLabel('Station claimed in listing').fill(`Station${index}`);
+        await flat.getByLabel('Operator source URL').fill(url);
         await flat.getByLabel('Station named by operator').fill(`Station${index}`);
         await flat.getByLabel('Operator name').fill(`Operator${index}`);
         await flat.getByLabel('Listing status').selectOption('operating');
@@ -48,8 +53,6 @@ try {
       if (fixture === 'revision') {
         const first = page.getByRole('region', { name: 'Flat 1', exact: true });
         const listing = first.getByRole('group', { name: 'Listing says' });
-        await listing.getByLabel('Registration number').fill('PuneRegistrationA');
-        await listing.getByLabel('Promoter legal name').fill('SamplePromoterA');
         await first.getByLabel('Parcel survey or subdivision reference').fill('Survey 2/1');
         await first.getByLabel('Parcel planning source reference').fill('SavedParcelReference');
         await first.getByRole('button', { name: 'Save offer before revision' }).click();
