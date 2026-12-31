@@ -38,8 +38,8 @@ try {
         await flat.getByLabel('Document coverage').selectOption(index === 1 ? 'same' : 'different');
         await flat.getByLabel('Phase document reference').fill(reference + '-Phase');
         await flat.getByLabel('Phase document date checked').fill(new Date().toISOString().slice(0,10));
-        await flat.getByLabel('Station claimed in listing').fill(`Station${index}`);
         await flat.getByLabel('Operator source URL').fill(url);
+        await flat.getByLabel('Station claimed in listing').fill(`Station${index}`);
         await flat.getByLabel('Station named by operator').fill(`Station${index}`);
         await flat.getByLabel('Operator name').fill(`Operator${index}`);
         await flat.getByLabel('Listing status').selectOption('operating');

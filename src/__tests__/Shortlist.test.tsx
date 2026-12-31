@@ -72,3 +72,16 @@ it('invalidates a changed registration even if only the other flat has a saved o
   enter(registration, 'P222');
   expect(flat.getByLabelText('Phase document reference')).toHaveValue('');
 });
+
+it('keeps independently entered station and parcel sources outside revision mode', () => {
+  render(<Shortlist />);
+  const { flat } = card('Flat 1');
+  const source = flat.getByLabelText('Operator source URL');
+  const sheet = flat.getByLabelText('Parcel planning source reference');
+  enter(source, 'https://example.org/station');
+  enter(sheet, 'Parcel sheet');
+  enter(flat.getByLabelText('Station claimed in listing'), 'Example station');
+  enter(flat.getByLabelText('Parcel survey or subdivision reference'), 'Survey 7');
+  expect(source).toHaveValue('https://example.org/station');
+  expect(sheet).toHaveValue('Parcel sheet');
+});
