@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { blankProject, compareBuyerEvidence } from '@/domain/buyerEvidence';
 import { assessTransit, blankPhaseEvidence, blankTransit, phaseAction, puneTransitSources, registryAction } from '@/domain/shortlist';
 
@@ -69,5 +69,32 @@ describe('pre-visit actions', () => {
     expect(phaseAction({ stage: 'ready', match: 'different', reference: 'OC B', checked: today }).status).toBe('Document scope unresolved');
     expect(phaseAction({ stage: 'ready', match: 'same', reference: 'OC A', checked: today }).status).toBe('Phase document reported');
     expect(phaseAction({ stage: 'ready', match: 'same', reference: 'OC A', checked: '' }).status).toBe('Phase evidence incomplete');
+  });
+});
+
+describe('Pune check dates', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('accepts the local calendar day immediately after midnight in Pune', () => {
+    vi.useFakeTimers();
+    const evidence = { stage: 'ready', match: 'same', reference: 'Fixture OC', checked: '2026-01-01' } as const;
+    vi.setSystemTime(new Date('2025-12-31T18:29:59.999Z'));
+    expect(phaseAction(evidence).status).toBe('Phase evidence incomplete');
+    vi.setSystemTime(new Date('2025-12-31T18:30:00.000Z'));
+    expect(phaseAction(evidence).status).toBe('Phase document reported');
+    expect(assessTransit({ ...operating, checked: '2026-01-01', published: '2026-01-01' })).toBe('reported-match');
+    const registry = { registration: 'P123', project: 'Phase A', promoter: 'Example Ltd' };
+    expect(registryAction('record-found', compareBuyerEvidence(registry, registry, 'record-found'), 'Fixture registry', '2026-01-01').status)
+      .toBe('Entered details match');
+  });
+
+  it('still rejects future, impossible and missing dates without expiring past dates', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2025-12-31T20:00:00Z'));
+    const evidence = { stage: 'ready', match: 'same', reference: 'Fixture OC' } as const;
+    for (const checked of ['2026-01-02', '2025-02-29', '2099-01-01', '']) {
+      expect(phaseAction({ ...evidence, checked }).status).toBe('Phase evidence incomplete');
+    }
+    expect(phaseAction({ ...evidence, checked: '2020-02-29' }).status).toBe('Phase document reported');
   });
 });

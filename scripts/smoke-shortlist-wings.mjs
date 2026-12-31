@@ -28,7 +28,7 @@ async function certificate(flat, wing, ref, date) {
 
 async function pdfText(page) {
   const input = await page.pdf({ format: 'A4', printBackground: true });
-  return execFileSync('pdftotext', ['-raw', '-', '-'], { input, encoding: 'utf8' }).replace(/\s+/g, ' ');
+  return execFileSync('pdftotext', ['-raw', '-', '-'], { input, encoding: 'utf8' }).replace(/-\s*\n\s*(?=[A-Z0-9])/g, '-').replace(/\s+/g, ' ');
 }
 
 async function fillRegistry(flat) {
@@ -46,6 +46,50 @@ async function assertCleared(flat) {
   assert.equal(await flat.getByLabel('Offered flat stage').inputValue(), 'ready');
   assert.equal(await flat.getByLabel('Document coverage').inputValue(), 'unknown');
   for (const label of [named, reference, checked]) assert.equal(await flat.getByLabel(label, { exact: true }).inputValue(), '');
+}
+
+async function verifySavedAssessment(page, first, phaseSummary) {
+  // At 01:30 in Pune, both UTC and the browser's calendar are still on December 31.
+  await page.clock.setFixedTime(new Date('2025-12-31T20:00:00Z'));
+  await first.getByRole('button', { name: 'Clear Flat 1' }).click();
+  await page.getByRole('button', { name: 'Clear Flat 2' }).click();
+  await fillRegistry(first);
+
+  await enter(first, offered, 'Wing TBC');
+  await certificate(first, '  wing TBC ', 'OC-CLOCK-FIXTURE', '2026-01-01');
+  await phaseSummary.getByText('Occupancy wing unresolved').waitFor();
+  await enter(first, offered, 'Wing A');
+  await certificate(first, 'Wing A', 'OC-CLOCK-FIXTURE', '2026-01-01');
+  await phaseSummary.getByText('Phase document reported').waitFor();
+
+  await enter(first, checked, '2099-01-01');
+  await phaseSummary.getByText('Phase evidence incomplete').waitFor();
+  await first.getByRole('button', { name: 'Save offer before revision' }).click();
+  await enter(first, checked, '2026-01-01');
+  await phaseSummary.getByText('Phase document reported').waitFor();
+
+  const revision = page.getByRole('table', { name: 'Flat 1 revised offer' });
+  const saved = revision.getByRole('row', { name: /Registered phase/ }).getByRole('cell').first();
+  await saved.getByText('Saved phase assessment: Phase evidence incomplete').waitFor();
+  assert.match(await saved.innerText(), /Reported phase check date: 2099-01-01/);
+  const printed = await pdfText(page);
+  assert.match(printed, /Saved phase assessment: Phase evidence incomplete/);
+  assert.match(printed, /Reported phase check date: 2099-01-01/);
+  assert.match(printed, /Phase document reported/);
+  assert.equal(printed.match(/2099-01-01/g)?.length, 1);
+
+  await page.getByRole('button', { name: 'Discard saved offer' }).click();
+  assert.doesNotMatch(await pdfText(page), /2099-01-01|Saved phase assessment/);
+  await phaseSummary.getByText('Phase document reported').waitFor();
+
+  await page.clock.setFixedTime(new Date('2025-12-31T18:29:59Z'));
+  await enter(first, 'Unresolved questions', 'Before local midnight');
+  await phaseSummary.getByText('Phase evidence incomplete').waitFor();
+  await first.getByRole('button', { name: 'Save offer before revision' }).click();
+  await page.clock.setFixedTime(new Date('2025-12-31T18:30:00Z'));
+  await enter(first, 'Unresolved questions', 'After local midnight');
+  await phaseSummary.getByText('Phase document reported').waitFor();
+  await saved.getByText('Saved phase assessment: Phase evidence incomplete').waitFor();
 }
 
 async function verifyWings(page, width) {
@@ -130,6 +174,7 @@ async function verifyWings(page, width) {
   await first.getByText(/Entered wing identifiers match/).waitFor();
   await enter(first, offered, 'Wing B');
   await assertCleared(first);
+  await verifySavedAssessment(page, first, phaseSummary);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
   assert.deepEqual(dataRequests, []);
   assert.deepEqual(await page.evaluate(() => [window.storageWrites, localStorage.length, sessionStorage.length]), [0, 0, 0]);
@@ -147,7 +192,7 @@ try {
   });
   try {
     for (const width of [320, 1440]) {
-      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      const page = await browser.newPage({ viewport: { width, height: 900 }, timezoneId: 'America/Los_Angeles' });
       await verifyWings(page, width);
       await page.close();
       console.log(`Occupancy wing comparison and A4 handoff passed at ${width}px`);

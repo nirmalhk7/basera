@@ -6,7 +6,7 @@ import {
   assessTransit, isTransitStale, phaseAction,
   puneTransitSources, registryAction, transitActions, type TransitEvidence,
 } from '@/domain/shortlist';
-import { PreVisitSummary } from './PreVisitSummary';
+import { PreVisitSummary, type FlatAssessment } from './PreVisitSummary';
 import { PhaseFields } from './PhaseFields';
 import { OfferRevision } from './OfferRevision';
 import { blankFlat, lookupLabels, recheckOccupancyWing, startOfferRevision, updateRevisedOffer, type Flat, type Parcel, type Registry, type Transit } from '@/domain/shortlistOffer';
@@ -106,16 +106,25 @@ function Card({ label, value, change, onClear, onSaveOffer }: {
   </section>;
 }
 
+function assessFlat({ registry, phase, transit, offeredWing }: Flat): FlatAssessment {
+  return {
+    registry: registryAction(registry.lookup, registryComparison(registry), registry.reference, registry.checked),
+    phase: phaseAction(phase, offeredWing),
+    transit: transitSummary(transit),
+  };
+}
+
 export function Shortlist() {
   const [flats, setFlats] = useState(() => [blankFlat(), blankFlat()]);
-  const [revision, setRevision] = useState<{ index: number; baseline: Flat } | null>(null);
+  const [revision, setRevision] = useState<{ index: number; baseline: Flat; assessment: FlatAssessment } | null>(null);
 
   function replaceFlat(index: number, update: (previous: Flat) => Flat) {
     setFlats((previous) => previous.map((flat, position) => position === index ? update(flat) : flat));
   }
 
   function saveOffer(index: number) {
-    setRevision({ index, baseline: flats[index] });
+    const baseline = flats[index];
+    setRevision({ index, baseline, assessment: assessFlat(baseline) });
     replaceFlat(index, startOfferRevision);
   }
 
@@ -135,16 +144,11 @@ export function Shortlist() {
       return editingListing || revision?.index === index ? updateRevisedOffer(previous, next) : recheckOccupancyWing(previous, next);
     });
   }
-  const summary = flats.map(({ registry, phase, transit, offeredWing }, index) => ({
-    label: `Flat ${index + 1}`,
-    registry: registryAction(registry.lookup, registryComparison(registry), registry.reference, registry.checked),
-    phase: phaseAction(phase, offeredWing),
-    transit: transitSummary(transit),
-  }));
+  const summary = flats.map((flat, index) => ({ label: `Flat ${index + 1}`, ...assessFlat(flat) }));
   return <>
     <p className="mt-4 text-sm text-amber-200">No title, permit, payee, distance or purchase clearance. Ask the authority and an independent professional about unresolved issues.</p>
     <PreVisitSummary flats={summary} />
-    {revision && <OfferRevision label={summary[revision.index].label} baseline={revision.baseline}
+    {revision && <OfferRevision label={summary[revision.index].label} baseline={revision.baseline} savedAssessment={revision.assessment}
       revised={flats[revision.index]} onDiscard={() => discardRevision(revision.index)} />}
     <div className="mt-5 grid gap-4 lg:grid-cols-2 print:mt-3 print:gap-2">{flats.map((value, index) => <Card
       key={index}
