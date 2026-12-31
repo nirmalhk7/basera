@@ -140,7 +140,10 @@ export function Shortlist() {
   }
 
   function updateFlat(index: number, next: Flat) {
-    replaceFlat(index, (previous) => revision?.index === index ? updateRevisedOffer(previous, next) : next);
+    replaceFlat(index, (previous) => {
+      const editingListing = previous.registry.claim !== next.registry.claim;
+      return editingListing || revision?.index === index ? updateRevisedOffer(previous, next) : next;
+    });
   }
   const summary = flats.map(({ registry, phase, transit }, index) => ({
     label: `Flat ${index + 1}`,

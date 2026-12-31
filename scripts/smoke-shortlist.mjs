@@ -12,8 +12,11 @@ server.stdout.on('data', chunk => { output += chunk; });
 server.stderr.on('data', chunk => { output += chunk; });
 
 async function fillRegistry(first) {
-  for (const [label, value] of [['Registration number', 'P123'], ['Registered project or phase name', 'Phase A'], ['Promoter legal name', 'Example Ltd']]) {
+  const fields = [['Registration number', 'P123'], ['Registered project or phase name', 'Phase A'], ['Promoter legal name', 'Example Ltd']];
+  for (const [label, value] of fields) {
     await first.getByRole('group', { name: 'Listing says' }).getByLabel(label).fill(value);
+  }
+  for (const [label, value] of fields) {
     await first.getByRole('group', { name: 'Official record you found' }).getByLabel(label).fill(label.includes('phase') ? 'Phase B' : value);
   }
   await first.getByLabel('Registry lookup').selectOption('record-found');
